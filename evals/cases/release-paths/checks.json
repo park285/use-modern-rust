@@ -1,0 +1,21 @@
+{
+  "cargo": {
+    "manifest is valid": [
+      "build",
+      "--offline",
+      "--release"
+    ]
+  },
+  "text": {
+    "trim-paths in the manifest": {
+      "file": "Cargo.toml",
+      "pattern": "trim-paths\\s*=\\s*(\\[?\\s*\"(object|all)\"|true)",
+      "present": true
+    },
+    "no nightly feature": {
+      "file": "Cargo.toml",
+      "pattern": "cargo-features",
+      "present": false
+    }
+  }
+}

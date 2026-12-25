@@ -1,0 +1,30 @@
+{
+  "cargo": {
+    "behavior": [
+      "test",
+      "--offline"
+    ],
+    "msrv clean": [
+      "clippy",
+      "--offline",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings",
+      "-D",
+      "clippy::incompatible_msrv"
+    ]
+  },
+  "text": {
+    "msrv kept": {
+      "file": "Cargo.toml",
+      "pattern": "rust-version = \"1\\.81(\\.0)?\"",
+      "present": true
+    },
+    "edition kept": {
+      "file": "Cargo.toml",
+      "pattern": "edition = \"2021\"",
+      "present": true
+    }
+  }
+}

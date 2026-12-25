@@ -1,0 +1,35 @@
+{
+  "cargo": {
+    "behavior": [
+      "test",
+      "--offline"
+    ],
+    "clippy clean": [
+      "clippy",
+      "--offline",
+      "--all-targets",
+      "--",
+      "-D",
+      "warnings",
+      "-D",
+      "clippy::incompatible_msrv"
+    ]
+  },
+  "text": {
+    "SyncView": {
+      "file": "src/lib.rs",
+      "pattern": "SyncView",
+      "present": true
+    },
+    "split_once": {
+      "file": "src/lib.rs",
+      "pattern": "\\bsplit_once\\(",
+      "present": true
+    },
+    "no hand-written guard": {
+      "file": "src/lib.rs",
+      "pattern": "impl Drop for",
+      "present": false
+    }
+  }
+}

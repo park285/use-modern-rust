@@ -1,6 +1,6 @@
 ---
 name: use-modern-rust
-description: Gives Rust conventions and the language, library, and Cargo features that a package's Edition and MSRV allow. Use when writing, fixing, refactoring, or reviewing Rust code or Cargo manifests and configuration, or when upgrading a Rust toolchain.
+description: Lists the Rust language, library, and Cargo features that a package's Edition and MSRV allow, with coding conventions for the topic. Use before changing or reviewing any .rs file, Cargo.toml, or Cargo configuration, even for a small fix, because syntax that compiles locally can still break the declared MSRV. Also use for Rust toolchain upgrades.
 ---
 
 # Modern Rust

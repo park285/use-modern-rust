@@ -62,4 +62,4 @@ rm -rf ~/.agents/skills/use-modern-rust "${XDG_CACHE_HOME:-$HOME/.cache}/modern-
 
 ## Develop
 
-[Maintenance](references/maintenance.md) explains where each rule lives, how to add one, and what to do for a new Rust release. `sh scripts/check-msrv.sh` runs the tests on the declared toolchain, including a comparison with real `cargo metadata` results.
+[Maintenance](references/maintenance.md) explains where each rule lives, how to add one, and what to do for a new Rust release. `sh scripts/check-msrv.sh` runs the tests on the declared toolchain, including a comparison with real `cargo metadata` results. `evals/run.py` measures how Claude Code, Codex, and OMP do on small Rust tasks with and without the skill.

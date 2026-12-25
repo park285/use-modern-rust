@@ -16,6 +16,10 @@ Add one only when an official Rust release announces the feature as stable, the 
 - Give a rule an example when its syntax or import is too new to be common knowledge. An example is a file in `src/examples/` that a test runs.
 - A feature that reached a second place in a later release is a second rule with its own version. `explain` links the announcement of the rule's release; the build fails until `announcement_date` knows its date.
 
+## Evaluating with real agents
+
+`evals/run.py` gives the same task to Claude Code, Codex, or OMP and grades the edited package with Cargo; `--baseline` repeats it without the skill. Each run is a model call on your account. Run it after a change to `SKILL.md`, its description, or the CLI output, and add a case when an agent misused a rule. The agents load the installed skill, so install the change first.
+
 ## New Rust release
 
 1. Read the announcement, the release notes, and the Cargo changelog, and check the Rust blog for patch, rustup, and security posts since the audit date that `info` prints.
