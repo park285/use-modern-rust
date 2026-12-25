@@ -1,0 +1,13 @@
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.github export-ignore
+/CONTRIBUTING.md export-ignore
+/CHANGELOG.md export-ignore
+/evals export-ignore
+/scripts/check-msrv.sh export-ignore
+/scripts/check-rule-versions.sh export-ignore
+/scripts/cli/probes export-ignore
+/scripts/cli/tests export-ignore
+/scripts/examples/Cargo.toml export-ignore
+/scripts/examples/Cargo.lock export-ignore
+/scripts/examples/src/lib.rs export-ignore

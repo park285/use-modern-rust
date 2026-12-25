@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full_rule_matrix:
+        description: "Install all historical boundary toolchains and run full check-rule-versions.sh"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: CLI, examples, archive, and grader
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchains
+        run: |
+          rustup toolchain install 1.81 1.85 1.88.0 1.100.1 1.101.0 --profile minimal
+          rustup component add --toolchain 1.85 clippy
+          rustup component add --toolchain 1.101.0 rustfmt clippy
+
+      - name: Check version synchronization
+        run: |
+          version_file="$(sed -n '1s/^v//p' scripts/VERSION)"
+          cargo_toml="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' scripts/cli/Cargo.toml)"
+          cargo_lock="$(awk '/^name = "modern-rust-guidelines"$/{getline; sub(/^version = "/, ""); sub(/"$/, ""); print; exit}' scripts/cli/Cargo.lock)"
+          test -n "${version_file}"
+          test "${version_file}" = "${cargo_toml}"
+          test "${version_file}" = "${cargo_lock}"
+
+      - name: Check formatting and Clippy
+        run: |
+          (cd scripts/cli && rustup run 1.101.0 cargo fmt --check)
+          (cd scripts/examples && rustup run 1.101.0 cargo fmt --check)
+          (cd scripts/cli && CARGO_TARGET_DIR="${RUNNER_TEMP}/target-cli-185" rustup run 1.85 cargo clippy --locked --all-targets -- -D warnings)
+          (cd scripts/cli && CARGO_TARGET_DIR="${RUNNER_TEMP}/target-cli-1101" rustup run 1.101.0 cargo clippy --locked --all-targets -- -D warnings)
+          (cd scripts/examples && CARGO_TARGET_DIR="${RUNNER_TEMP}/target-examples" rustup run 1.101.0 cargo clippy --locked --all-targets -- -D warnings)
+
+      - name: Run CLI MSRV tests and executable examples
+        run: sh scripts/check-msrv.sh
+
+      - name: Verify newest release boundary probes
+        run: sh scripts/check-rule-versions.sh --verbose sync_view slice_split_once optimize_attribute cargo_trim_paths
+
+      - name: Run evaluation grader self-tests
+        run: python3 evals/test_run.py -v
+
+      - name: Verify lightweight distribution archive and installation
+        run: |
+          dist_dir="${RUNNER_TEMP}/dist-install"
+          cache_dir="${RUNNER_TEMP}/dist-cache"
+          mkdir -p "${dist_dir}"
+          git archive HEAD | tar -x -C "${dist_dir}"
+
+          test ! -e "${dist_dir}/evals"
+          test ! -e "${dist_dir}/.github"
+          test ! -e "${dist_dir}/scripts/cli/probes"
+          test ! -e "${dist_dir}/scripts/cli/tests"
+          test ! -e "${dist_dir}/scripts/check-msrv.sh"
+          test -f "${dist_dir}/SKILL.md"
+          test -f "${dist_dir}/references/conventions.md"
+          test -f "${dist_dir}/scripts/examples/src/sync_view.rs"
+
+          version_out="$(XDG_CACHE_HOME="${cache_dir}" sh "${dist_dir}/scripts/run-tool.sh" --version)"
+          test "${version_out}" = "$(cat scripts/VERSION)"
+
+          reuse_err="$(XDG_CACHE_HOME="${cache_dir}" sh "${dist_dir}/scripts/run-tool.sh" --version 2>&1 >/dev/null)"
+          test -z "${reuse_err}"
+
+          text_out="$(XDG_CACHE_HOME="${cache_dir}" sh "${dist_dir}/scripts/run-tool.sh" list --rust-version 1.85 --edition 2021 --topic errors,async)"
+          printf '%s\n' "${text_out}" | grep -q '^MSRV 1.85, Edition 2021$'
+
+          json_out="$(XDG_CACHE_HOME="${cache_dir}" sh "${dist_dir}/scripts/run-tool.sh" list --rust-version 1.85 --edition 2021 --topic errors,async --format json)"
+          python3 -c 'import json, sys; doc = json.loads(sys.argv[1]); assert doc["target"]["msrv"] == "1.85" and doc["target"]["edition"] == 2021' "${json_out}"
+
+  rule-boundaries:
+    name: Full historical compiler boundary matrix
+    if: github.event_name == 'workflow_dispatch' && inputs.full_rule_matrix
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install boundary toolchains and verify all probes
+        run: |
+          minors="$(sed -n 's/^\/\/ since 1\.\([0-9]*\),.*/\1/p' scripts/cli/probes/*.rs | awk '{ print $1; print $1 - 1 } END { print 74; print 73; print 101; print 100 }' | sort -nu)"
+          for minor in ${minors}; do
+            rustup toolchain install "1.${minor}" --profile minimal
+          done
+          sh scripts/check-rule-versions.sh --verbose

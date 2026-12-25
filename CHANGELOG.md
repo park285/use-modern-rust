@@ -1,0 +1,62 @@
+# Changelog
+
+Notable changes to `use-modern-rust` are documented in this file.
+
+## v0.6.6 — 2026-12-26
+
+### Guidelines and optimization
+- Generalized `references/conventions.md` for broad open-source use: structured async task ownership now allows intentional detached lifetimes, cooperative yielding is guided by measurement rather than a fixed microsecond range, pre-`main` initialization recognizes platform/runtime/FFI requirements, `catch_unwind` explicitly covers FFI and worker isolation boundaries, and Cargo feature rules clarify additive `std` features while preserving `#![no_std]` crates.
+- Removed the hardcoded Korean reporting prompt from `agents/openai.yaml` so response language follows the user's conversation and environment.
+- Tightened `SKILL.md` and `references/conventions.md` prose and added `--no-conventions` to `list` so multi-package workspace checks do not repeat version-independent sections.
+
+### CLI and verification
+- Improved symlink resolution in `target.rs` across symlinked workspaces, symlinked member directories, symlinked source files, and not-yet-created files, with `cargo metadata` comparison tests.
+- Added `MODERN_RUST_GUIDELINES_REBUILD=1` to `scripts/run-tool.sh` for forced local rebuilds and flexible `rustup` patch-version toolchain matching across `run-tool.sh`, `check-msrv.sh`, and `check-rule-versions.sh`.
+- Extended `scripts/check-rule-versions.sh` to verify Edition boundaries on edition-gated rules, Cargo manifest boundaries (`cargo_trim_paths`, `cargo_lints_table`), and selective per-rule invocations.
+
+### Installation, distribution, and maintenance
+- Updated `README.md`, `docs/ai-install.md`, and `docs/usage.md` for public HTTPS cloning, user-wide vs per-project installation, cache management, scope/limitations, and Chromium Unsafe Rust Guidelines attribution.
+- Added `.gitattributes` `export-ignore` rules so `git archive` produces a lightweight user archive without `evals/`, compiler probes, or maintainer scripts while keeping all `include_str!` sources.
+- Added `CONTRIBUTING.md`, `CHANGELOG.md`, and GitHub Actions CI (`.github/workflows/ci.yml`).
+
+### Evaluation system
+- Updated `evals/run.py` `used_cli()` to validate `--format json` CLI responses (`target`, `rules`, `withheld`, `conventions`), including multi-line formatted JSON, with regression tests across Claude Code, Codex CLI, and OMP.
+- Added `[workspace.package]` inheritance resolution, `keep_dependencies` checks, isolated per-run `TMPDIR`, baseline skill-leak and toolchain-isolation bypass classification (`ERROR`), and reproducibility metadata (`skill_version`, `git_commit`, `agent_version`, targets, changed files, tokens) to `evals/run.py`.
+- Expanded the benchmark suite to 12 cases with `c-driver`, `repeated-fallback`, `mixed-workspace` (workspace inheritance), `conditional-sync-view`, `async-send-bound`, `preserve-unknown-outcome`, `shutdown-ownership`, and `no-std`.
+
+## v0.6.5 — 2026-12-26
+
+### Fixes
+- Renamed `Inbox::next` to `Inbox::receive` in the `sync_view` executable example so `scripts/examples` passes Clippy (`should_implement_trait`) cleanly.
+- Upgraded `evals/run.py` to compile and test candidate answers directly on each task's declared MSRV toolchain, ignore feature names inside comments/strings, inspect release binaries for leaked build paths, and test the grader itself with `evals/test_run.py`.
+- Added `Acknowledgements` to `README.md`.
+
+## v0.6.4 — 2026-12-26
+
+### CLI and compatibility
+- Added `--format json` to `list` and `explain` while keeping concise text output as the default.
+- Replaced the custom TOML parser with the `toml` crate (`1.2.3`) for full inline-table, dotted-key, and multi-line string compatibility, verified against `cargo metadata`.
+- Split executable examples into `scripts/examples` (Rust `1.101`) so the bundled CLI's own build MSRV drops to Rust `1.85`, and added standalone `[workspace]` tables so project-local installs stay isolated from parent workspaces.
+- Split `nested_offset_of` (`1.82`) from `std_offset_of` (`1.77`), fixed `Path::trim_prefix` guidance and `1.81` lint `reason` metadata, and added `scripts/cli/probes/` with `scripts/check-rule-versions.sh`.
+- Adopted `MIT OR Apache-2.0` dual licensing.
+
+## v0.6.3 — 2026-12-26
+
+### Features
+- Added `docs/ai-install.md`, `docs/usage.md`, and real-agent baseline evaluation (`evals/`).
+- Added executable examples for newer syntax and library APIs.
+
+## v0.6.2 — 2026-12-25
+
+### CLI
+- Migrated `scripts/cli` to Rust Edition 2024.
+
+## v0.6.1 — 2026-12-25
+
+### Fixes
+- Handled `BrokenPipe` cleanly when downstream readers such as `head` close stdout early.
+
+## v0.6.0 — 2026-12-25
+
+### Initial release
+- Initial `use-modern-rust` skill and bundled CLI audited from Rust `1.70` through Rust `1.101`, with topic-filtered conventions and version-gated guidelines.
