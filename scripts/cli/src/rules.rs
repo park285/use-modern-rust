@@ -1,3 +1,5 @@
+use serde_json::{Value, json};
+
 use crate::target::{RustVersion, Target};
 use Recommendation::*;
 use Topic::*;
@@ -224,6 +226,38 @@ impl Rule {
             Optional => " (optional)",
         }
     }
+
+    pub fn summary_json(&self) -> Value {
+        let topics: Vec<&str> = TOPICS
+            .iter()
+            .filter(|(_, topic)| self.topics.contains(topic))
+            .map(|(name, _)| *name)
+            .collect();
+        json!({
+            "id": self.id,
+            "minimum_rust": self.since.to_string(),
+            "minimum_edition": (self.edition != 2015).then_some(self.edition),
+            "version_source": match self.gate {
+                Gate::Msrv => "msrv",
+                Gate::Toolchain => "msrv or toolchain",
+            },
+            "recommendation": match self.recommendation {
+                Standard => "standard",
+                Conditional => "conditional",
+                Optional => "optional",
+            },
+            "topics": topics,
+            "summary": self.summary,
+        })
+    }
+
+    pub fn detail_json(&self) -> Value {
+        let mut rule = self.summary_json();
+        rule["guidance"] = json!(self.guidance);
+        rule["example"] = json!(self.example);
+        rule["source"] = json!(self.announcement());
+        rule
+    }
 }
 
 pub fn find(ids: &[String]) -> Result<Vec<&'static Rule>, String> {
@@ -249,7 +283,7 @@ pub const RULES: &[Rule] = &[
         "Make a type Sync with SyncView when its non-Sync field is only used through &mut.",
         "`std::sync::SyncView<T>` is always `Sync`, because without `T: Sync` it only gives access through `&mut` (`as_mut`, `as_pin_mut`) or `into_inner`. Use it for a field such as an `mpsc::Receiver` or a boxed `Send` future in a type that must be `Sync`, instead of a `Mutex` that exists only for the bound or an `unsafe impl Sync`. Keep the `Mutex` when a `&self` method needs the value. It does not add `Send`.",
     )
-    .example(include_str!("examples/sync_view.rs")),
+    .example(include_str!("../../examples/src/sync_view.rs")),
     rule(
         "slice_split_once",
         101,
@@ -258,7 +292,7 @@ pub const RULES: &[Rule] = &[
         "Split a slice around its first or last matching element with split_once or rsplit_once.",
         "Both return the parts before and after one matching element, without that element, or `None`. They replace `iter().position(..)` followed by manual `[..index]` and `[index + 1..]` slicing. The predicate matches a single element: keep a subslice search for a delimiter such as `b\"\\r\\n\"`, `split` or `splitn` for more than two parts, and `position` when the index itself is needed.",
     )
-    .example(include_str!("examples/slice_split_once.rs")),
+    .example(include_str!("../../examples/src/slice_split_once.rs")),
     rule(
         "cargo_trim_paths",
         101,
@@ -283,7 +317,7 @@ pub const RULES: &[Rule] = &[
         "Use core::mem::DropGuard instead of a private type that only runs cleanup at scope exit.",
         "The closure runs on every exit path, including `?` and unwinding, and the guard derefs to its value. Keep `impl Drop` on a type that owns a resource, has methods or trait impls, or must be named where a closure type cannot be. `DropGuard<T, fn(T)>` names a non-capturing closure, unless its `Deref` would expose a more private type. Bind the guard to a named variable: `let _ = ..` drops it at once and is a compile error by default from Rust 1.101. Preserve drop order relative to other guards and locks, and keep a guard held across `.await` `Send`. On success, `DropGuard::dismiss` returns the value without cleanup; use it instead of a disarm flag or `mem::forget`.",
     )
-    .example(include_str!("examples/drop_guard.rs")),
+    .example(include_str!("../../examples/src/drop_guard.rs")),
     rule(
         "never_type",
         100,
@@ -292,14 +326,14 @@ pub const RULES: &[Rule] = &[
         "Write ! where a value or error is impossible.",
         "`!` is allowed in every type position and `Infallible` is an alias of it, so existing signatures keep their contract. Write `Result<T, !>` or `-> !` in new code, and unwrap an infallible result with `let Ok(value) = result;`. Replacing existing `Infallible` changes only the spelling.",
     )
-    .example(include_str!("examples/never_type.rs")),
+    .example(include_str!("../../examples/src/never_type.rs")),
     rule(
         "trim_prefix_suffix",
         100,
         &[Style, Collections],
         Standard,
         "Use trim_prefix or trim_suffix when the remainder is needed whether or not the affix was present.",
-        "On `str`, slices, and `Path` they remove one matching affix if present and otherwise return the input, replacing `strip_prefix(affix).unwrap_or(value)`. Keep `strip_*` when the affix's presence matters, and `trim_start_matches` or `trim_end_matches` for repeated removal.",
+        "On `str` and slices they remove one matching affix if present and otherwise return the input, replacing `strip_prefix(affix).unwrap_or(value)`. `Path` has only `trim_prefix`. Keep `strip_*` when the affix's presence matters, and `trim_start_matches` or `trim_end_matches` for repeated removal.",
     ),
     rule(
         "cargo_unused_dependencies",
@@ -343,7 +377,7 @@ pub const RULES: &[Rule] = &[
         "Format integers into a reusable NumBuffer on a measured hot path.",
         "`format_into` writes a primitive integer in decimal into a `core::fmt::NumBuffer` without the dynamic dispatch of general formatting. Keep `format!` and `write!` elsewhere.",
     )
-    .example(include_str!("examples/integer_format_into.rs")),
+    .example(include_str!("../../examples/src/integer_format_into.rs")),
     rule(
         "algebraic_float_ops",
         98,
@@ -377,14 +411,14 @@ pub const RULES: &[Rule] = &[
         "Accept impl RangeBounds publicly, and store core::range types when a range must be Copy.",
         "`core::range` types implement `IntoIterator` rather than `Iterator`, so they can be `Copy`. `impl RangeBounds` accepts both the new and the legacy types; range syntax still produces the legacy ones.",
     )
-    .example(include_str!("examples/core_range_types.rs")),
+    .example(include_str!("../../examples/src/core_range_types.rs")),
     rule(
         "if_let_guards",
         95,
         &[ControlFlow],
         Standard,
         "Bind a pattern in a match guard when the condition belongs to that arm.",
-        "An `if let` guard removes nesting inside the arm. Guard patterns do not count toward exhaustiveness, so keep the remaining arms complete.",
+        "An `if let` guard removes nesting inside the arm. It can chain more conditions with `&&` in every Edition. Guard patterns do not count toward exhaustiveness, so keep the remaining arms complete.",
     ),
     rule(
         "cfg_select",
@@ -394,7 +428,7 @@ pub const RULES: &[Rule] = &[
         "Use cfg_select! for mutually exclusive compile-time branches.",
         "It takes the first matching arm and can replace repeated `#[cfg]` blocks. Keep the branch order, and an explicit fallback where one is required.",
     )
-    .example(include_str!("examples/cfg_select.rs")),
+    .example(include_str!("../../examples/src/cfg_select.rs")),
     rule(
         "slice_array_windows",
         94,
@@ -444,7 +478,7 @@ pub const RULES: &[Rule] = &[
         "Bound impl Trait captures with use<..> in a trait or trait impl method too.",
         "Every Edition captures all in-scope lifetimes there by default, so use it when callers must not be tied to one of them. List `Self` in the trait definition, and every type and const parameter in scope in both places.",
     )
-    .example(include_str!("examples/precise_captures_in_traits.rs")),
+    .example(include_str!("../../examples/src/precise_captures_in_traits.rs")),
     rule(
         "trait_upcasting",
         86,
@@ -485,6 +519,14 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Form pointers with &raw const or &raw mut when no reference may exist.",
         "They replace `addr_of!` and reference-then-cast for a place that may be unaligned, dangling, or otherwise invalid as a reference. Later access must still satisfy provenance, alignment, initialization, aliasing, and lifetime rules.",
+    ),
+    rule(
+        "nested_offset_of",
+        82,
+        &[Ffi, Unsafe],
+        Optional,
+        "Pass a nested field path such as inner.x to offset_of!.",
+        "`offset_of!(Outer, inner.x)` replaces the sum of one `offset_of!` per level. A path into an enum variant is still unstable.",
     ),
     rule(
         "unsafe_extern_blocks",
@@ -533,7 +575,7 @@ pub const RULES: &[Rule] = &[
         &[Ffi, Unsafe],
         Standard,
         "Use std::mem::offset_of! when a field offset is really needed.",
-        "It replaces unsafe pointer tricks. It does not create a stable layout; keep the `repr` and FFI invariants.",
+        "It replaces unsafe pointer tricks. Name a direct field; `nested_offset_of` covers a path into a nested one. It does not create a stable layout; keep the `repr` and FFI invariants.",
     ),
     rule(
         "async_fn_in_trait",
@@ -566,6 +608,8 @@ pub const RULES: &[Rule] = &[
 mod tests {
     use super::*;
     use std::collections::HashSet;
+    use std::fs;
+    use std::path::Path;
 
     fn target(minor: u64, edition: u16) -> Target {
         Target {
@@ -650,6 +694,24 @@ mod tests {
                 rule.id
             );
         }
+    }
+
+    #[test]
+    fn every_source_rule_has_a_probe_for_its_release_and_edition() {
+        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("probes");
+        let source_rules: Vec<&Rule> = RULES
+            .iter()
+            .filter(|rule| !rule.id.starts_with("cargo_"))
+            .collect();
+        for rule in &source_rules {
+            let path = directory.join(rule.id).with_extension("rs");
+            let probe = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let header = format!("// since {}, edition {}", rule.since, rule.edition);
+            assert_eq!(probe.lines().next(), Some(header.as_str()), "{}", rule.id);
+        }
+        let probes = fs::read_dir(&directory).expect("probe directory").count();
+        assert_eq!(probes, source_rules.len(), "a probe has no rule");
     }
 
     #[test]

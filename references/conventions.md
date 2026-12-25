@@ -81,7 +81,7 @@ Rules that do not depend on a Rust version. They apply the principles in `SKILL.
 
 ## lints
 
-- Use the repository's own format and Clippy commands. Fix a diagnostic; an unavoidable override carries `reason = ".."`.
+- Use the repository's own format and Clippy commands. Fix a diagnostic; an unavoidable override says why, with `reason = ".."` from Rust 1.81.
 - A size or argument-count lint asks for a split by responsibility, not for arguments packed into a tuple or one-off struct, a helper that only forwards, or `_ => unreachable!()`.
 
 ## style

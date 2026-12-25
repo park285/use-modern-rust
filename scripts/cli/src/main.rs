@@ -3,24 +3,42 @@ use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use serde_json::{Value, json};
+
 use rules::{AUDIT_DATE, AUDITED_THROUGH, COVERAGE_FLOOR, RULES, Rule, Topic};
 use target::{RustVersion, Target};
 
 mod rules;
 mod target;
-mod toml;
 
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 const USAGE: &str = "Usage:
-  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] --topic TOPIC[,TOPIC]...
-  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] --topic TOPIC[,TOPIC]...
-  modern-rust-guidelines explain RULE_ID...
+  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] --topic TOPIC[,TOPIC]... [--format text|json]
+  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] --topic TOPIC[,TOPIC]... [--format text|json]
+  modern-rust-guidelines explain RULE_ID... [--format text|json]
   modern-rust-guidelines info
   modern-rust-guidelines --version
 
 PATH selects the nearest package at or above it and may name a file that does not exist yet.
 VERSION must be a bare numeric version: MAJOR[.MINOR[.PATCH]].";
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Format {
+    #[default]
+    Text,
+    Json,
+}
+
+impl Format {
+    fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "text" => Ok(Self::Text),
+            "json" => Ok(Self::Json),
+            _ => Err(format!("unknown format `{value}`; expected text or json")),
+        }
+    }
+}
 
 #[derive(Debug, Default)]
 struct ListOptions {
@@ -28,6 +46,7 @@ struct ListOptions {
     rust_version: Option<RustVersion>,
     edition: Option<u16>,
     topics: Vec<Topic>,
+    format: Option<Format>,
 }
 
 enum Failure {
@@ -67,7 +86,7 @@ fn run(out: &mut impl Write) -> Result<(), Failure> {
     let arguments: Vec<String> = arguments.collect();
     match command.as_str() {
         "list" => list(out, parse_list_options(arguments)?)?,
-        "explain" => explain(out, &arguments)?,
+        "explain" => explain(out, arguments)?,
         "info" | "--version" | "--help" if !arguments.is_empty() => {
             return Err(format!("{command} does not accept arguments").into());
         }
@@ -102,6 +121,7 @@ fn parse_list_options(arguments: Vec<String>) -> Result<ListOptions, String> {
                 let edition = target::parse_edition(&value()?)?;
                 options.edition.replace(edition).is_some()
             }
+            "--format" => options.format.replace(Format::parse(&value()?)?).is_some(),
             "--topic" => {
                 for name in value()?.split(',') {
                     options.topics.push(Topic::parse(name)?);
@@ -136,35 +156,32 @@ fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
     target.edition = options.edition.or(target.edition);
     target.check_edition()?;
 
-    writeln!(out, "{target}")?;
-    if options.file_path.is_some_and(|path| !path.exists()) {
-        writeln!(
-            out,
-            "Note: the path does not exist yet; check that this is the intended package."
-        )?;
-    }
-    match target.rust_version {
-        None => writeln!(
-            out,
-            "Note: no declared MSRV, so rules that depend on it are withheld. Pass --rust-version only when the project or user states it."
-        )?,
-        Some(version) if version < COVERAGE_FLOOR => {
-            writeln!(
-                out,
-                "Note: the list covers features from Rust {COVERAGE_FLOOR}."
-            )?;
-        }
-        Some(version) if version.minor() > AUDITED_THROUGH.minor() => writeln!(
-            out,
-            "Note: the list is audited through Rust {AUDITED_THROUGH}; check newer features in the official docs."
-        )?,
-        Some(_) => {}
-    }
-
+    let notes = notes(&options, &target);
     let (available, withheld): (Vec<&Rule>, Vec<&Rule>) = RULES
         .iter()
         .filter(|rule| rule.matches(&options.topics))
         .partition(|rule| rule.is_available(&target));
+    let conventions = rules::conventions(&options.topics);
+
+    if options.format == Some(Format::Json) {
+        let summaries = |rules: &[&Rule]| -> Vec<Value> {
+            rules.iter().map(|rule| rule.summary_json()).collect()
+        };
+        let document = json!({
+            "target": target.to_json(),
+            "notes": notes,
+            "rules": summaries(&available),
+            "withheld": summaries(&withheld),
+            "conventions": conventions.collect::<Vec<_>>(),
+        });
+        writeln!(out, "{document}")?;
+        return Ok(());
+    }
+
+    writeln!(out, "{target}")?;
+    for note in notes {
+        writeln!(out, "Note: {note}")?;
+    }
     for rule in &available {
         writeln!(out, "{}{}: {}", rule.id, rule.strength(), rule.summary)?;
     }
@@ -175,14 +192,62 @@ fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
             .collect();
         writeln!(out, "Do not use here: {}", withheld.join(", "))?;
     }
-    for section in rules::conventions(&options.topics) {
+    for section in conventions {
         writeln!(out, "{section}")?;
     }
     Ok(())
 }
 
-fn explain(out: &mut impl Write, ids: &[String]) -> Result<(), Failure> {
-    for rule in rules::find(ids)? {
+fn notes(options: &ListOptions, target: &Target) -> Vec<String> {
+    let mut notes = Vec::new();
+    if options
+        .file_path
+        .as_ref()
+        .is_some_and(|path| !path.exists())
+    {
+        notes.push(
+            "the path does not exist yet; check that this is the intended package.".to_owned(),
+        );
+    }
+    match target.rust_version {
+        None => notes.push("no declared MSRV, so rules that depend on it are withheld. Pass --rust-version only when the project or user states it.".to_owned()),
+        Some(version) if version < COVERAGE_FLOOR => {
+            notes.push(format!("the list covers features from Rust {COVERAGE_FLOOR}."));
+        }
+        Some(version) if version.minor() > AUDITED_THROUGH.minor() => notes.push(format!(
+            "the list is audited through Rust {AUDITED_THROUGH}; check newer features in the official docs."
+        )),
+        Some(_) => {}
+    }
+    notes
+}
+
+fn explain(out: &mut impl Write, arguments: Vec<String>) -> Result<(), Failure> {
+    let mut ids = Vec::new();
+    let mut format = Format::default();
+    let mut arguments = arguments.into_iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--format" => {
+                let value = arguments
+                    .next()
+                    .ok_or_else(|| "--format requires a value".to_owned())?;
+                format = Format::parse(&value)?;
+            }
+            option if option.starts_with("--") => {
+                return Err(format!("unknown explain option `{option}`").into());
+            }
+            _ => ids.push(argument),
+        }
+    }
+
+    let rules = rules::find(&ids)?;
+    if format == Format::Json {
+        let details: Vec<Value> = rules.iter().map(|rule| rule.detail_json()).collect();
+        writeln!(out, "{}", json!({ "rules": details }))?;
+        return Ok(());
+    }
+    for rule in rules {
         writeln!(
             out,
             "{}{} [{}]: {} {}",
@@ -211,87 +276,4 @@ fn info(out: &mut impl Write) -> io::Result<()> {
         "{} curated rules from Rust {COVERAGE_FLOOR}, audited through {AUDITED_THROUGH} on {AUDIT_DATE}",
         RULES.len()
     )
-}
-
-/// `explain`이 보여 주는 예제를 컴파일하고 실행한다.
-#[cfg(test)]
-mod examples {
-    use std::sync::mpsc;
-
-    mod cfg_select;
-    mod core_range_types;
-    mod drop_guard;
-    mod integer_format_into;
-    mod never_type;
-    mod precise_captures_in_traits;
-    mod slice_split_once;
-    mod sync_view;
-
-    #[test]
-    fn cfg_select_defines_one_item() {
-        assert!(cfg_select::LINE_END.ends_with('\n'));
-    }
-
-    #[test]
-    fn core_range_types_are_copy_and_index_text() {
-        let span = core_range_types::Span {
-            bytes: (1..3).into(),
-        };
-        assert_eq!((span.text("abcd"), span.text("wxyz")), ("bc", "xy"));
-        assert!(core_range_types::is_open_ended(2..));
-        assert!(!core_range_types::is_open_ended(span.bytes));
-    }
-
-    #[test]
-    fn integers_reuse_one_buffer() {
-        let mut line = String::new();
-        integer_format_into::write_ids(&[7, u64::MAX], &mut line);
-        assert_eq!(line, "7\n18446744073709551615\n");
-    }
-
-    #[test]
-    fn an_impossible_error_needs_no_unwrap() {
-        assert_eq!(never_type::raw("x").0, "x");
-    }
-
-    #[test]
-    fn a_trait_method_leaves_the_limit_uncaptured() {
-        use precise_captures_in_traits::Names;
-
-        let names = vec!["ab".to_owned(), "c".to_owned()];
-        let lengths = {
-            let limit = 1;
-            names.lengths(&limit)
-        };
-        assert_eq!(lengths.collect::<Vec<_>>(), [2]);
-    }
-
-    #[test]
-    fn split_once_drops_only_the_first_delimiter() {
-        let expected: (&[u8], &[u8]) = (b"a", b"b=c");
-        assert_eq!(slice_split_once::key_value(b"a=b=c"), Some(expected));
-        assert_eq!(slice_split_once::key_value(b"a"), None);
-    }
-
-    #[test]
-    fn drop_guard_rolls_back_only_on_failure() {
-        let mut nums = vec![1];
-        assert!(drop_guard::push_all(&mut nums, &["2", "x"]).is_err());
-        assert_eq!(nums, [1]);
-        assert!(drop_guard::push_all(&mut nums, &["2", "3"]).is_ok());
-        assert_eq!(nums, [1, 2, 3]);
-    }
-
-    #[test]
-    fn sync_view_makes_the_owner_sync() {
-        const fn assert_sync<T: Sync>() {}
-        const { assert_sync::<sync_view::Inbox>() };
-
-        let (sender, receiver) = mpsc::channel();
-        let mut inbox = sync_view::Inbox::new(receiver);
-        sender.send(7).expect("receiver is alive");
-        assert_eq!(inbox.next(), Some(7));
-        drop(sender);
-        assert_eq!(inbox.next(), None);
-    }
 }

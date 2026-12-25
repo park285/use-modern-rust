@@ -1,5 +1,7 @@
 use std::process::Command;
 
+use serde_json::Value;
+
 fn run(arguments: &str) -> (bool, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_modern-rust-guidelines"))
         .args(arguments.split_whitespace())
@@ -76,7 +78,12 @@ fn invalid_input_fails_with_a_reason() {
         ),
         ("list --rust-version 1.81 --topic", "requires a value"),
         ("list --rust-version 1.81 --topic api,gui", "unknown topic"),
+        (
+            "list --rust-version 1.81 --topic api --format yaml",
+            "unknown format",
+        ),
         ("explain", "at least one rule ID"),
+        ("explain --brief let_chains", "unknown explain option"),
         (
             "explain let_chains missing",
             "unknown guideline ID `missing`",
@@ -88,12 +95,52 @@ fn invalid_input_fails_with_a_reason() {
 }
 
 #[test]
+fn json_carries_the_same_decisions_as_the_text() {
+    let arguments = "list --rust-version 1.81 --edition 2021 --topic ffi,control-flow";
+    let (success, output) = run(&format!("{arguments} --format json"));
+    assert!(success, "{output}");
+    let list: Value = serde_json::from_str(&output).expect("one JSON document");
+    let expected = r#"{"package":null,"msrv":"1.81","edition":2021,"toolchain":null}"#;
+    assert_eq!(list["target"], expected.parse::<Value>().expect("JSON"));
+
+    let (_, text) = run(arguments);
+    let (available, withheld) = text
+        .split_once("Do not use here: ")
+        .expect("unavailable rules");
+    for (key, text) in [("rules", available), ("withheld", withheld)] {
+        let rules = list[key].as_array().expect("an array of rules");
+        assert!(!rules.is_empty(), "{key}");
+        for rule in rules {
+            let id = rule["id"].as_str().expect("an ID");
+            assert!(text.contains(id), "{key}: {id}");
+        }
+    }
+    let section = list["conventions"][0].as_str().expect("a convention");
+    assert!(text.contains(section), "{section}");
+
+    let (_, output) = run("explain let_chains sync_view --format json");
+    let details: Value = serde_json::from_str(&output).expect("one JSON document");
+    let [let_chains, sync_view] = details["rules"].as_array().expect("rules").as_slice() else {
+        panic!("{output}");
+    };
+    assert_eq!(let_chains["minimum_rust"], "1.88");
+    assert_eq!(let_chains["minimum_edition"], 2024);
+    assert!(let_chains["example"].is_null());
+    assert!(sync_view["minimum_edition"].is_null());
+    assert!(sync_view["example"].is_string());
+}
+
+#[cfg(unix)]
+#[test]
 fn a_reader_that_closes_the_pipe_early_is_not_an_error() {
-    let (reader, writer) = std::io::pipe().expect("open a pipe");
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+
+    let (reader, writer) = UnixStream::pair().expect("open a socket pair");
     drop(reader);
     let output = Command::new(env!("CARGO_BIN_EXE_modern-rust-guidelines"))
         .args(["list", "--rust-version", "1.81", "--topic", "api"])
-        .stdout(writer)
+        .stdout(OwnedFd::from(writer))
         .output()
         .expect("run the CLI");
     let stderr = String::from_utf8_lossy(&output.stderr);

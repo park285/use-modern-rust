@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use serde_json::Value;
+
 const INHERITING: &str = "edition.workspace = true\nrust-version = { workspace = true }\n";
 
 struct Fixture(PathBuf);
@@ -27,7 +29,8 @@ impl Fixture {
         let cargo = std::env::var_os("CARGO").expect("tests run under Cargo");
         Command::new(cargo)
             .args(["metadata", "--no-deps", "--offline", "--format-version=1"])
-            .current_dir(self.0.join(directory))
+            .arg("--manifest-path")
+            .arg(self.0.join(directory).join("Cargo.toml"))
             .output()
             .expect("run cargo metadata")
     }
@@ -49,15 +52,15 @@ impl Fixture {
             "{directory}: {}",
             text(&cargo.stderr)
         );
-        let metadata = text(&cargo.stdout);
-        let (_, package) = metadata
-            .split_once(&format!("{{\"name\":\"{name}\",\"version\""))
+        let metadata: Value = serde_json::from_slice(&cargo.stdout).expect("cargo metadata");
+        let package = metadata["packages"]
+            .as_array()
+            .and_then(|packages| packages.iter().find(|package| package["name"] == name))
             .expect("the package is in the metadata");
-        let msrv = match value(package, "rust_version") {
-            "null" => "unknown",
-            version => version.strip_suffix(".0").unwrap_or(version),
-        };
-        let expected = format!("{name}: MSRV {msrv}, Edition {}", value(package, "edition"));
+        let msrv = package["rust_version"].as_str().unwrap_or("unknown");
+        let msrv = msrv.strip_suffix(".0").unwrap_or(msrv);
+        let edition = package["edition"].as_str().expect("an edition");
+        let expected = format!("{name}: MSRV {msrv}, Edition {edition}");
 
         let guidelines = self.guidelines(directory);
         assert!(guidelines.status.success(), "{}", text(&guidelines.stderr));
@@ -74,14 +77,6 @@ impl Fixture {
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn value<'a>(json: &'a str, key: &str) -> &'a str {
-    let (_, rest) = json
-        .split_once(&format!("\"{key}\":"))
-        .expect("the key is in the metadata");
-    let end = rest.find([',', '}']).unwrap_or(rest.len());
-    rest[..end].trim_matches('"')
 }
 
 #[test]
@@ -103,6 +98,10 @@ fn package_values_match_cargo() {
                 "[package]\nname = \"decoy\"\nedition = \"2021\"\nrust-version = \"1.81\"\ndescription = \"\"\"\nedition = \"2024\"\n[workspace.package]\n\"\"\"\n[workspace]\n[package.metadata.x]\nedition = \"2015\"\n",
             ),
             (
+                "inline",
+                "package = { name = \"inline\", edition = \"2021\", rust-version = \"1.8\\u0031\" }\nworkspace = {}\n",
+            ),
+            (
                 "itself",
                 &format!(
                     "[package]\nname = \"itself\"\n{INHERITING}[workspace.package]\nedition = \"2024\"\nrust-version = \"1.88\"\n"
@@ -110,7 +109,7 @@ fn package_values_match_cargo() {
             ),
         ],
     );
-    for directory in ["bare", "patch", "crlf", "decoy", "itself"] {
+    for directory in ["bare", "patch", "crlf", "decoy", "inline", "itself"] {
         fixture.assert_same(directory);
     }
 }
@@ -189,4 +188,17 @@ fn invalid_manifests_are_rejected_like_cargo_does() {
     for directory in ["duplicate", "too-old", "no-value", "range"] {
         fixture.assert_both_reject(directory);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_cli_builds_inside_the_workspace_of_a_project() {
+    let fixture = Fixture::new(
+        "project",
+        &[(".", "[package]\nname = \"p\"\n[workspace]\n")],
+    );
+    std::os::unix::fs::symlink(env!("CARGO_MANIFEST_DIR"), fixture.0.join("skill"))
+        .expect("link the CLI into the project");
+    let cargo = fixture.cargo("skill");
+    assert!(cargo.status.success(), "{}", text(&cargo.stderr));
 }

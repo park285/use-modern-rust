@@ -7,12 +7,13 @@ It works with Claude Code, Codex CLI, and Oh My Pi (OMP) from one checkout. The 
 ## Requirements
 
 - Linux, macOS, or WSL with `git` and a POSIX shell
-- Rust 1.101.0 or newer to build the CLI. It has no dependencies, and your projects may use any older toolchain.
+- Rust 1.85 or newer to build the CLI. Your projects may use any toolchain.
+- Network access for the first build, which downloads two small libraries (`toml` and `serde_json`) from crates.io
 
-If your default toolchain is older, add 1.101.0 next to it. Your default does not change:
+If your default toolchain is older, add 1.85 next to it. Your default does not change:
 
 ```sh
-rustup toolchain install 1.101.0 --profile minimal
+rustup toolchain install 1.85 --profile minimal
 ```
 
 ## Install
@@ -36,7 +37,14 @@ While the repository is private, the clone needs a GitHub account with access; `
 
 ## Use
 
-Ask for Rust work as usual; the agent picks up the skill by itself. To call it by name:
+Ask for Rust work as usual. Claude Code and OMP pick up the skill by themselves. Codex by default tells the model only the names of skills, so it often misses this one. To let it choose by description, add this to `~/.codex/config.toml`:
+
+```toml
+[features]
+omit_skill_descriptions = false
+```
+
+To call the skill by name:
 
 | Agent | Command |
 |---|---|
@@ -62,4 +70,10 @@ rm -rf ~/.agents/skills/use-modern-rust "${XDG_CACHE_HOME:-$HOME/.cache}/modern-
 
 ## Develop
 
-[Maintenance](references/maintenance.md) explains where each rule lives, how to add one, and what to do for a new Rust release. `sh scripts/check-msrv.sh` runs the tests on the declared toolchain, including a comparison with real `cargo metadata` results. `evals/run.py` measures how Claude Code, Codex, and OMP do on small Rust tasks with and without the skill.
+[Maintenance](references/maintenance.md) explains where each rule lives, how to add one, and what to do for a new Rust release. `sh scripts/check-msrv.sh` runs the tests, including a comparison with real `cargo metadata` results. `sh scripts/check-rule-versions.sh` compiles a probe for every rule on the release it names and on the one before. `evals/run.py` measures how Claude Code, Codex, and OMP do on small Rust tasks with and without the skill.
+
+## License
+
+Licensed under either the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Unless you state otherwise, a contribution you submit is licensed the same way.
+
+Some conventions build on ideas from the Microsoft Pragmatic Rust Guidelines (MIT) and the Google Rust Style Guide (CC-BY 3.0), rewritten for this skill.

@@ -1,6 +1,7 @@
 ---
 name: use-modern-rust
 description: Lists the Rust language, library, and Cargo features that a package's Edition and MSRV allow, with coding conventions for the topic. Use before changing or reviewing any .rs file, Cargo.toml, or Cargo configuration, even for a small fix, because syntax that compiles locally can still break the declared MSRV. Also use for Rust toolchain upgrades.
+license: MIT OR Apache-2.0
 ---
 
 # Modern Rust
@@ -10,7 +11,7 @@ Repository instructions and observable contracts outrank this skill.
 ## Principles
 
 - **Concrete first.** Write the smallest direct change with concrete types. Add a trait, generic, macro, builder, or wrapper when a real caller needs it.
-- **Invariants in types.** Model with ownership, enums, and `Result`, not class hierarchies, null checks, or exceptions; check at run time only what a type cannot rule out. Do not `clone()` only to silence the borrow checker. Where comments are banned, an assertion, a test, or a lint `reason` replaces a doc or `SAFETY:` comment.
+- **Invariants in types.** Model with ownership, enums, and `Result`, not class hierarchies, null checks, or exceptions; check at run time only what a type cannot rule out. Do not `clone()` only to silence the borrow checker. Where comments are banned, an assertion, a test, or a lint `reason` (Rust 1.81) replaces a doc or `SAFETY:` comment.
 - **Failure stays visible.** Keep failed, unknown, and ambiguous outcomes distinct. A retry, fallback, or default on error needs an explicit contract.
 - **No strategy change on the side.** Dependencies, the runtime, the error, logging, locking, panic, and test strategies, the MSRV, Edition, toolchain, lint policy, allocator, target CPU, and public contracts change only on request.
 - **Prove it.** Run the narrowest repository checks that cover the change, and broaden for public-contract, unsafe, concurrency, dependency, or workspace risk. Host tests do not prove a cross-target or FFI boundary. Report what could not run or stayed unresolved.

@@ -51,11 +51,11 @@ if [ ! -x "${binary_path}" ]; then
 
 	echo "modern-rust-guidelines: building ${cli_version} into ${install_dir}" >&2
 
-	(
-		cd "${cli_dir}"
-		CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="${build_target}" \
-			build_cargo build --locked --offline --release
-	)
+	# 의존성을 아직 내려받지 않았을 때만 네트워크를 쓴다.
+	if ! (cd "${cli_dir}" && CARGO_TARGET_DIR="${build_target}" build_cargo build --locked --release); then
+		echo "modern-rust-guidelines: the build failed; the first one downloads its dependencies, so if the network was blocked, run this once outside the sandbox" >&2
+		exit 1
+	fi
 
 	built_binary="${build_target}/release/${binary_name}"
 	if [ ! -x "${built_binary}" ]; then

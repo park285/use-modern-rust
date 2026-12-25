@@ -2,7 +2,8 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::toml::{self, Entry};
+use serde_json::json;
+use toml::{Table, Value};
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct RustVersion {
@@ -75,6 +76,15 @@ impl Target {
         RustVersion::parse(self.toolchain.as_deref()?).ok()
     }
 
+    pub fn to_json(&self) -> serde_json::Value {
+        json!({
+            "package": self.package_name,
+            "msrv": self.rust_version.map(|version| version.to_string()),
+            "edition": self.edition,
+            "toolchain": self.toolchain,
+        })
+    }
+
     pub fn check_edition(&self) -> Result<(), String> {
         let (Some(version), Some(edition)) = (self.rust_version, self.edition) else {
             return Ok(());
@@ -118,76 +128,113 @@ impl fmt::Display for Target {
     }
 }
 
-enum Field {
-    Value(String),
-    Inherited,
+/// 파싱한 TOML 파일. 형식이 다른 값은 추측하지 않고 오류로 돌려준다.
+struct Document {
+    path: PathBuf,
+    table: Table,
 }
 
-#[derive(Default)]
-struct Manifest {
-    package_name: Option<String>,
-    edition: Option<Field>,
-    rust_version: Option<Field>,
-    package_workspace: Option<String>,
-    is_workspace: bool,
-    workspace_edition: Option<String>,
-    workspace_rust_version: Option<String>,
-    members: Option<Vec<String>>,
-    exclude: Option<Vec<String>>,
+impl Document {
+    fn read(path: &Path) -> Result<Self, String> {
+        let table = read(path)?
+            .parse()
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            table,
+        })
+    }
+
+    fn get(&self, keys: &[&str]) -> Option<&Value> {
+        let (first, rest) = keys.split_first()?;
+        rest.iter()
+            .try_fold(self.table.get(*first)?, |value, key| value.get(key))
+    }
+
+    fn string(&self, keys: &[&str]) -> Result<Option<&str>, String> {
+        self.get(keys)
+            .map(|value| value.as_str().ok_or_else(|| self.unsupported(keys)))
+            .transpose()
+    }
+
+    fn strings(&self, keys: &[&str]) -> Result<Vec<&str>, String> {
+        let Some(value) = self.get(keys) else {
+            return Ok(Vec::new());
+        };
+        value
+            .as_array()
+            .and_then(|items| items.iter().map(Value::as_str).collect())
+            .ok_or_else(|| self.unsupported(keys))
+    }
+
+    fn unsupported(&self, keys: &[&str]) -> String {
+        format!("{}: unsupported {}", self.path.display(), keys.join("."))
+    }
+
+    fn is_workspace(&self) -> bool {
+        self.table.contains_key("workspace")
+    }
+
+    /// `name.workspace = true`인지 확인한다.
+    fn inherits(&self, name: &str) -> Result<bool, String> {
+        let keys = ["package", name];
+        let Some(Value::Table(field)) = self.get(&keys) else {
+            return Ok(false);
+        };
+        if field.len() == 1 && field.get("workspace") == Some(&Value::Boolean(true)) {
+            Ok(true)
+        } else {
+            Err(self.unsupported(&keys))
+        }
+    }
+
+    fn package_field<'a>(&'a self, name: &str, root: &'a Self) -> Result<Option<&'a str>, String> {
+        if !self.inherits(name)? {
+            return self.string(&["package", name]);
+        }
+        let inherited = root.string(&["workspace", "package", name])?;
+        inherited.map(Some).ok_or_else(|| {
+            format!("package inherits {name}, but the workspace has no workspace.package.{name}")
+        })
+    }
+
+    /// Cargo와 같이 경로 접두사로 비교하며, `members`에 직접 적힌 경로는 `exclude`보다 우선한다.
+    fn excludes(&self, package_dir: &Path) -> Result<bool, String> {
+        let lists = |key| -> Result<bool, String> {
+            let paths = self.strings(&["workspace", key])?;
+            Ok(paths
+                .iter()
+                .any(|path| package_dir.starts_with(parent(&self.path).join(path))))
+        };
+        Ok(lists("exclude")? && !lists("members")?)
+    }
 }
 
 pub fn resolve(file_path: &Path) -> Result<Target, String> {
-    let manifest_path = find_nearest_manifest(file_path)?;
-    let manifest = parse_manifest(&manifest_path)?;
-    if manifest.package_name.is_none() {
+    let manifest = Document::read(&find_nearest_manifest(file_path)?)?;
+    let Some(package_name) = manifest.string(&["package", "name"])? else {
         return Err(format!(
             "{} does not declare a package; select a member package file or Cargo.toml",
-            manifest_path.display()
+            manifest.path.display()
         ));
-    }
+    };
 
-    let inherits = [&manifest.edition, &manifest.rust_version]
-        .iter()
-        .any(|field| matches!(field, Some(Field::Inherited)));
-    let root = if inherits && !manifest.is_workspace {
-        Some(find_workspace(&manifest_path, &manifest)?)
+    let inherits = manifest.inherits("edition")? || manifest.inherits("rust-version")?;
+    let root = if inherits && !manifest.is_workspace() {
+        Some(find_workspace(&manifest)?)
     } else {
         None
     };
     let root = root.as_ref().unwrap_or(&manifest);
 
-    let edition = match &manifest.edition {
-        Some(field) => parse_edition(field.resolve(&root.workspace_edition, "edition")?)?,
-        None => 2015,
-    };
-    let rust_version = match &manifest.rust_version {
-        Some(field) => {
-            let value = field.resolve(&root.workspace_rust_version, "rust-version")?;
-            Some(RustVersion::parse(value)?)
-        }
-        None => None,
-    };
-    let toolchain = find_toolchain(&manifest_path)?;
-
+    let edition = manifest.package_field("edition", root)?;
+    let rust_version = manifest.package_field("rust-version", root)?;
     Ok(Target {
-        package_name: manifest.package_name,
-        rust_version,
-        edition: Some(edition),
-        toolchain,
+        package_name: Some(package_name.to_owned()),
+        rust_version: rust_version.map(RustVersion::parse).transpose()?,
+        edition: Some(edition.map_or(Ok(2015), parse_edition)?),
+        toolchain: find_toolchain(&manifest.path)?,
     })
-}
-
-impl Field {
-    fn resolve<'a>(&'a self, inherited: &'a Option<String>, name: &str) -> Result<&'a str, String> {
-        match self {
-            Self::Value(value) => Ok(value),
-            Self::Inherited => inherited.as_deref().ok_or_else(|| {
-                format!(
-                    "package inherits {name}, but the workspace has no workspace.package.{name}"
-                )
-            }),
-        }
-    }
 }
 
 fn find_nearest_manifest(file_path: &Path) -> Result<PathBuf, String> {
@@ -207,44 +254,30 @@ fn find_nearest_manifest(file_path: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("no Cargo.toml found at or above {}", file_path.display()))
 }
 
-fn find_workspace(manifest_path: &Path, manifest: &Manifest) -> Result<Manifest, String> {
-    let package_dir = parent(manifest_path);
-    if let Some(pointer) = &manifest.package_workspace {
-        let path = package_dir.join(pointer).join("Cargo.toml");
-        let root = parse_manifest(&path)?;
-        return if root.is_workspace {
+fn find_workspace(manifest: &Document) -> Result<Document, String> {
+    let package_dir = parent(&manifest.path);
+    if let Some(pointer) = manifest.string(&["package", "workspace"])? {
+        let root = Document::read(&package_dir.join(pointer).join("Cargo.toml"))?;
+        return if root.is_workspace() {
             Ok(root)
         } else {
-            Err(format!("{} has no [workspace]", path.display()))
+            Err(format!("{} has no [workspace]", root.path.display()))
         };
     }
 
     for directory in package_dir.ancestors().skip(1) {
         let path = directory.join("Cargo.toml");
         if path.is_file() {
-            let root = parse_manifest(&path)?;
-            if root.is_workspace && !root.excludes(directory, package_dir) {
+            let root = Document::read(&path)?;
+            if root.is_workspace() && !root.excludes(package_dir)? {
                 return Ok(root);
             }
         }
     }
     Err(format!(
         "{} inherits workspace metadata, but no workspace contains it",
-        manifest_path.display()
+        manifest.path.display()
     ))
-}
-
-impl Manifest {
-    /// Cargo와 같이 경로 접두사로 비교하며, `members`에 직접 적힌 경로는 `exclude`보다 우선한다.
-    fn excludes(&self, root: &Path, package_dir: &Path) -> bool {
-        let lists = |paths: &Option<Vec<String>>| {
-            paths
-                .iter()
-                .flatten()
-                .any(|path| package_dir.starts_with(root.join(path)))
-        };
-        lists(&self.exclude) && !lists(&self.members)
-    }
 }
 
 fn parent(path: &Path) -> &Path {
@@ -253,71 +286,6 @@ fn parent(path: &Path) -> &Path {
 
 fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
-}
-
-fn parse_manifest(path: &Path) -> Result<Manifest, String> {
-    let mut manifest = Manifest::default();
-    let entries =
-        toml::entries(&read(path)?).map_err(|error| format!("{}:{error}", path.display()))?;
-    for entry in entries {
-        manifest
-            .read_entry(&entry)
-            .map_err(|problem| format!("{}:{}: {problem}", path.display(), entry.line))?;
-    }
-    Ok(manifest)
-}
-
-impl Manifest {
-    fn read_entry(&mut self, entry: &Entry) -> Result<(), String> {
-        let keys: Vec<&str> = entry.keys.iter().map(String::as_str).collect();
-        self.is_workspace |= keys.first() == Some(&"workspace");
-        let Some(value) = entry.value.as_deref() else {
-            return Ok(());
-        };
-
-        let name = keys.join(".");
-        let unsupported = || format!("unsupported {name} value");
-        let string = || toml::string(value).ok_or_else(unsupported);
-        let strings = || toml::string_array(value).ok_or_else(unsupported);
-        let field = || {
-            if toml::is_workspace_table(value) {
-                Ok(Field::Inherited)
-            } else {
-                string().map(Field::Value)
-            }
-        };
-        let inherited = || {
-            (value == "true")
-                .then_some(Field::Inherited)
-                .ok_or_else(unsupported)
-        };
-
-        let is_new = match keys.as_slice() {
-            ["package", "name"] => set(&mut self.package_name, string()?),
-            ["package", "edition"] => set(&mut self.edition, field()?),
-            ["package", "edition", "workspace"] => set(&mut self.edition, inherited()?),
-            ["package", "rust-version"] => set(&mut self.rust_version, field()?),
-            ["package", "rust-version", "workspace"] => set(&mut self.rust_version, inherited()?),
-            ["package", "workspace"] => set(&mut self.package_workspace, string()?),
-            ["workspace", "members"] => set(&mut self.members, strings()?),
-            ["workspace", "exclude"] => set(&mut self.exclude, strings()?),
-            ["workspace", "package", "edition"] => set(&mut self.workspace_edition, string()?),
-            ["workspace", "package", "rust-version"] => {
-                set(&mut self.workspace_rust_version, string()?)
-            }
-            ["package"] | ["workspace"] | ["workspace", "package"] => return Err(unsupported()),
-            _ => true,
-        };
-        if is_new {
-            Ok(())
-        } else {
-            Err(format!("duplicate {name}"))
-        }
-    }
-}
-
-fn set<T>(slot: &mut Option<T>, value: T) -> bool {
-    slot.replace(value).is_none()
 }
 
 fn find_toolchain(manifest_path: &Path) -> Result<Option<String>, String> {
@@ -348,17 +316,10 @@ fn find_toolchain(manifest_path: &Path) -> Result<Option<String>, String> {
 }
 
 fn toolchain_channel(path: &Path) -> Result<Option<String>, String> {
-    let entries =
-        toml::entries(&read(path)?).map_err(|error| format!("{}:{error}", path.display()))?;
-    entries
-        .iter()
-        .find(|entry| entry.keys == ["toolchain", "channel"])
-        .and_then(|entry| entry.value.as_deref())
-        .map(|value| {
-            toml::string(value)
-                .ok_or_else(|| format!("{}: unsupported toolchain.channel value", path.display()))
-        })
-        .transpose()
+    let document = Document::read(path)?;
+    Ok(document
+        .string(&["toolchain", "channel"])?
+        .map(str::to_owned))
 }
 
 #[cfg(test)]
@@ -464,30 +425,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_dotted_and_quoted_keys() {
-        let project = Project::new(&[
-            (
-                "Cargo.toml",
-                "workspace.members = [\"p\"]\nworkspace.package.edition = \"2024\"\nworkspace.package.'rust-version' = \"1.88\"\n",
-            ),
-            (
-                "p/Cargo.toml",
-                "package . name = \"p\"\npackage . \"edition\" . workspace = true\npackage.'rust-version'.workspace = true\n",
-            ),
-        ]);
-        assert_eq!(project.versions("p"), versions(88, 2024));
-    }
-
-    #[test]
-    fn ignores_assignments_inside_multiline_strings() {
-        let project = Project::new(&[(
-            "Cargo.toml",
-            "[package]\nname = \"p\"\nedition = \"2021\"\nrust-version = \"1.81\"\ndescription = \"\"\"\nrust-version = \"1.101\"\n[workspace]\n\"\"\"\nreadme = '''\nedition = \"2024\"\n'''\n",
-        )]);
-        assert_eq!(project.versions("."), versions(81, 2021));
-    }
-
-    #[test]
     fn an_excluded_package_skips_that_workspace() {
         let project = Project::new(&[
             (
@@ -516,31 +453,24 @@ mod tests {
     }
 
     #[test]
-    fn rejects_what_it_cannot_read_reliably() {
+    fn a_value_of_another_shape_is_an_error() {
         for (line, problem) in [
-            (
-                "rust-version = \"1.81\"\nrust-version = \"1.101\"",
-                "duplicate",
-            ),
-            ("edition = \"2021\"\nedition.workspace = true", "duplicate"),
+            ("edition = 2021", "unsupported package.edition"),
             ("edition.workspace = false", "unsupported package.edition"),
             (
-                "rust-version = \"1.\\u0038\"",
+                "rust-version = { version = \"1.81\" }",
                 "unsupported package.rust-version",
             ),
             (
-                "rust-version = \"\"\"1.81\"\"\"",
-                "unsupported package.rust-version",
+                "description = \"unterminated",
+                "Cargo.toml: TOML parse error",
             ),
-            ("description = \"unterminated", "unterminated"),
         ] {
             let manifest = format!("[package]\nname = \"p\"\n{line}\n");
             let project = Project::new(&[("Cargo.toml", &manifest)]);
             let error = project.resolve(".").expect_err(line);
             assert!(error.contains(problem), "{line}: {error}");
         }
-        let inline = Project::new(&[("Cargo.toml", "package = { name = \"p\" }\n")]);
-        assert!(inline.resolve(".").is_err());
     }
 
     #[test]

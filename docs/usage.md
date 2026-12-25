@@ -30,17 +30,32 @@ Features marked `(conditional)` need the stated condition. Features marked `(opt
 
 Run `rust-guide --help` for all options and topics.
 
+### JSON for other tools
+
+`list` and `explain` accept `--format json` and print one document. Agents should keep the default text, which is shorter.
+
+```sh
+rust-guide list --file-path src/lib.rs --topic async --format json | jq -r '.rules[].id'
+```
+
+- `list`: `target` (`package`, `msrv`, `edition`, `toolchain`; `null` when unknown), `notes`, `rules` that the package may use, `withheld` rules that it may not, and `conventions`.
+- `explain`: `rules`, each with `guidance`, `example`, and `source` as well.
+- Each rule has `id`, `minimum_rust`, `minimum_edition` (`null` for any), `version_source` (`msrv`, or `msrv or toolchain` for settings that only the running Cargo reads), `recommendation` (`standard`, `conditional`, or `optional`), `topics`, and `summary`.
+
+A failure prints a message to stderr and exits with status 1 in both formats.
+
 ## How versions are decided
 
 The CLI reads `edition` and `rust-version` from `Cargo.toml`. If `rust-version` is missing, it withholds every feature that depends on it instead of guessing. A pinned `rust-toolchain.toml` only unlocks settings that the running Cargo alone reads.
 
-It uses its own small TOML reader and reports an error for what it cannot read reliably, such as an inline `package = { ... }` table. In that case pass `--rust-version` and `--edition`.
+A manifest that Cargo would reject for its version or Edition is an error here too. To ask about versions without a package, pass `--rust-version` and `--edition`.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| The agent does not use the skill | Call it by name once. In Codex, `omit_skill_descriptions = false` under `[features]` in `~/.codex/config.toml` also sends skill descriptions to the model, at the cost of a longer prompt. |
+| The agent does not use the skill | In Codex, set `omit_skill_descriptions = false` under `[features]` in `~/.codex/config.toml`, so that the model sees skill descriptions. In Claude Code, check that `skillOverrides` in `settings.json` does not list the skill. Otherwise call it by name. |
 | The first run in a sandbox takes a moment every time | The sandbox cannot write to the cache, so the CLI is rebuilt in a temporary directory. Run it once outside the sandbox. |
-| `requires rustc 1.101.0` | `rustup toolchain install 1.101.0 --profile minimal` |
+| `requires rustc 1.85` | `rustup toolchain install 1.85 --profile minimal` |
+| `the build failed; the first one downloads its dependencies` | The network was blocked. Run the CLI once outside the sandbox. |
 | The output looks outdated after local edits | The build is cached by version. Raise the version as described in [maintenance](../references/maintenance.md). |

@@ -1,8 +1,14 @@
 [package]
 name = "modern-rust-guidelines"
-version = "0.6.3"
+version = "0.6.4"
 edition = "2024"
-rust-version = "1.101.0"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
+serde_json = { version = "1.0.157", default-features = false, features = ["std"] }
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
+
+# 프로젝트 안에 설치해도 상위 워크스페이스에 속하지 않게 한다.
+[workspace]
