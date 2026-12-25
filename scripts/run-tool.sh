@@ -1,0 +1,63 @@
+#!/usr/bin/env sh
+set -eu
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
+cli_dir="${script_dir}/cli"
+cli_version="$(sed -n '1p' "${script_dir}/VERSION")"
+binary_name="modern-rust-guidelines"
+
+if [ -n "${XDG_CACHE_HOME:-}" ]; then
+	cache_root="${XDG_CACHE_HOME}/modern-rust-guidelines"
+elif [ -n "${HOME:-}" ]; then
+	cache_root="${HOME}/.cache/modern-rust-guidelines"
+else
+	echo "modern-rust-guidelines: HOME or XDG_CACHE_HOME must be set" >&2
+	exit 1
+fi
+
+install_dir="${cache_root}/${cli_version}"
+binary_path="${install_dir}/${binary_name}"
+build_target="${cache_root}/build/${cli_version}/target"
+cli_msrv="$(sed -n 's/^rust-version = "\([^"]*\)"$/\1/p' "${cli_dir}/Cargo.toml")"
+
+# 기본 툴체인이 CLI의 MSRV보다 낮을 수 있으므로 설치된 MSRV 툴체인을 우선 사용한다.
+build_cargo() {
+	if rustup run "${cli_msrv}" cargo --version >/dev/null 2>&1; then
+		rustup run "${cli_msrv}" cargo "$@"
+	else
+		cargo "$@"
+	fi
+}
+
+if [ ! -x "${binary_path}" ]; then
+	if ! command -v cargo >/dev/null 2>&1; then
+		echo "modern-rust-guidelines: Cargo is required to build the bundled CLI" >&2
+		exit 1
+	fi
+
+	mkdir -p "${install_dir}" "${build_target}"
+	echo "modern-rust-guidelines: building ${cli_version} into ${install_dir}" >&2
+
+	(
+		cd "${cli_dir}"
+		CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="${build_target}" \
+			build_cargo build --locked --offline --release
+	)
+
+	built_binary="${build_target}/release/${binary_name}"
+	if [ ! -x "${built_binary}" ]; then
+		echo "modern-rust-guidelines: Cargo did not produce ${binary_name}" >&2
+		exit 1
+	fi
+
+	actual_version="$("${built_binary}" --version 2>/dev/null || true)"
+	if [ "${actual_version}" != "${cli_version}" ]; then
+		echo "modern-rust-guidelines: built ${actual_version:-unknown version}, want ${cli_version}" >&2
+		exit 1
+	fi
+
+	cp "${built_binary}" "${binary_path}.tmp.$$"
+	mv "${binary_path}.tmp.$$" "${binary_path}"
+fi
+
+exec "${binary_path}" "$@"

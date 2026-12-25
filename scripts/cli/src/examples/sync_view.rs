@@ -1,0 +1,16 @@
+use std::sync::{mpsc::Receiver, SyncView};
+
+pub struct Inbox {
+    receiver: SyncView<Receiver<u32>>,
+}
+
+impl Inbox {
+    pub fn new(receiver: Receiver<u32>) -> Self {
+        let receiver = SyncView::new(receiver);
+        Self { receiver }
+    }
+
+    pub fn next(&mut self) -> Option<u32> {
+        self.receiver.as_mut().recv().ok()
+    }
+}

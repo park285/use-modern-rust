@@ -1,0 +1,99 @@
+use std::process::Command;
+
+fn run(arguments: &str) -> (bool, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_modern-rust-guidelines"))
+        .args(arguments.split_whitespace())
+        .output()
+        .expect("run the CLI");
+    let text = if output.status.success() {
+        output.stdout
+    } else {
+        output.stderr
+    };
+    (
+        output.status.success(),
+        String::from_utf8(text).expect("UTF-8 output"),
+    )
+}
+
+#[test]
+fn list_separates_available_rules_from_unavailable_ones() {
+    let (success, output) = run("list --rust-version 1.81 --edition 2018 --topic ffi,control-flow");
+    assert!(success, "{output}");
+    assert!(output.starts_with("MSRV 1.81, Edition 2018\n"), "{output}");
+    let (available, withheld) = output
+        .split_once("Do not use here: ")
+        .expect("unavailable rules");
+    assert!(available.contains("std_offset_of: "), "{output}");
+    assert!(!available.contains("c_string_literals"), "{output}");
+    assert!(
+        withheld.contains("c_string_literals (1.77, Edition 2021)"),
+        "{output}"
+    );
+    assert!(
+        withheld.contains("let_chains (1.88, Edition 2024)"),
+        "{output}"
+    );
+}
+
+#[test]
+fn list_prints_only_the_requested_conventions_even_without_an_msrv() {
+    let (success, output) =
+        run("list --rust-version 1.60 --topic errors --topic concurrency,async");
+    assert!(success, "{output}");
+    assert_eq!(output.matches("catch-all enum").count(), 1, "{output}");
+    assert_eq!(output.matches("detach nothing").count(), 1, "{output}");
+    assert!(!output.contains("undefined behavior"), "{output}");
+}
+
+#[test]
+fn list_notes_a_version_or_path_it_cannot_vouch_for() {
+    let (_, newer) = run("list --rust-version 1.110 --topic api");
+    assert!(newer.contains("audited through Rust 1.101"), "{newer}");
+    let (_, patch) = run("list --rust-version 1.101.1 --topic api");
+    assert!(!patch.contains("Note:"), "{patch}");
+    let (success, missing) = run("list --file-path src/missing.rs --topic api");
+    assert!(
+        success && missing.contains("does not exist yet"),
+        "{missing}"
+    );
+}
+
+#[test]
+fn invalid_input_fails_with_a_reason() {
+    for (arguments, reason) in [
+        ("", "Usage:"),
+        ("lists", "unknown command"),
+        ("list --rust-version 1.81", "requires --topic"),
+        ("list --topic api", "requires --file-path or --rust-version"),
+        (
+            "list --rust-version 1.70 --edition 2024 --topic api",
+            "requires Rust 1.85",
+        ),
+        (
+            "list --rust-version 1.81 --rust-version 1.82 --topic api",
+            "only once",
+        ),
+        ("list --rust-version 1.81 --topic", "requires a value"),
+        ("list --rust-version 1.81 --topic api,gui", "unknown topic"),
+        ("explain", "at least one rule ID"),
+        (
+            "explain let_chains missing",
+            "unknown guideline ID `missing`",
+        ),
+    ] {
+        let (success, output) = run(arguments);
+        assert!(!success && output.contains(reason), "{arguments}: {output}");
+    }
+}
+
+#[test]
+fn explain_prints_the_requirement_and_the_example() {
+    let (success, output) = run("explain let_chains drop_guard");
+    assert!(success, "{output}");
+    assert!(
+        output.starts_with("let_chains [1.88, Edition 2024]: "),
+        "{output}"
+    );
+    assert!(output.contains("DropGuard::dismiss(nums);"), "{output}");
+}

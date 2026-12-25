@@ -1,0 +1,6 @@
+interface:
+  display_name: "Modern Rust Guidelines"
+  short_description: "Apply Edition- and MSRV-aware Rust guidance"
+  default_prompt: "Use $use-modern-rust to apply Edition- and MSRV-appropriate guidance while preserving project contracts, and report in Korean."
+policy:
+  allow_implicit_invocation: true

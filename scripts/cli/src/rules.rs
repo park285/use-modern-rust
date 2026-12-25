@@ -1,0 +1,617 @@
+use crate::target::{RustVersion, Target};
+use Recommendation::*;
+use Topic::*;
+
+pub const COVERAGE_FLOOR: RustVersion = RustVersion::new(1, 70, 0);
+pub const AUDITED_THROUGH: RustVersion = RustVersion::new(1, 101, 0);
+pub const AUDIT_DATE: &str = "2026-12-25";
+
+const CONVENTIONS: &str = include_str!("../../../references/conventions.md");
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Topic {
+    Api,
+    Types,
+    Errors,
+    Docs,
+    Async,
+    Concurrency,
+    Unsafe,
+    Ffi,
+    Performance,
+    Macros,
+    Panics,
+    Logging,
+    Cargo,
+    Lints,
+    Style,
+    Tests,
+    Arithmetic,
+    Collections,
+    ControlFlow,
+    Platform,
+}
+
+pub const TOPICS: &[(&str, Topic)] = &[
+    ("api", Api),
+    ("types", Types),
+    ("errors", Errors),
+    ("docs", Docs),
+    ("async", Async),
+    ("concurrency", Concurrency),
+    ("unsafe", Unsafe),
+    ("ffi", Ffi),
+    ("performance", Performance),
+    ("macros", Macros),
+    ("panics", Panics),
+    ("logging", Logging),
+    ("cargo", Cargo),
+    ("lints", Lints),
+    ("style", Style),
+    ("tests", Tests),
+    ("arithmetic", Arithmetic),
+    ("collections", Collections),
+    ("control-flow", ControlFlow),
+    ("platform", Platform),
+];
+
+impl Topic {
+    pub fn parse(value: &str) -> Result<Self, String> {
+        TOPICS
+            .iter()
+            .find(|(name, _)| *name == value)
+            .map(|(_, topic)| *topic)
+            .ok_or_else(|| {
+                format!(
+                    "unknown topic `{value}`; expected one of: {}",
+                    topic_names()
+                )
+            })
+    }
+}
+
+pub fn topic_names() -> String {
+    let names: Vec<&str> = TOPICS.iter().map(|(name, _)| *name).collect();
+    names.join(", ")
+}
+
+/// 문서의 절을 제목에 적힌 주제와 본문으로 나눈다.
+fn convention_sections() -> impl Iterator<Item = (Vec<Result<Topic, String>>, &'static str)> {
+    CONVENTIONS.split("\n## ").skip(1).map(|section| {
+        let (heading, body) = section.split_once('\n').unwrap_or((section, ""));
+        (heading.split(", ").map(Topic::parse).collect(), body.trim())
+    })
+}
+
+pub fn conventions(topics: &[Topic]) -> impl Iterator<Item = &'static str> + use<'_> {
+    convention_sections()
+        .filter(|(names, _)| names.iter().flatten().any(|topic| topics.contains(topic)))
+        .map(|(_, body)| body)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Recommendation {
+    Standard,
+    Conditional,
+    Optional,
+}
+
+/// 기능을 읽거나 실행하는 주체에 따라 비교할 버전이 다르다.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Gate {
+    /// 소스와 매니페스트는 지원하는 모든 툴체인이 읽으므로 MSRV로 판단한다.
+    Msrv,
+    /// Cargo 설정과 Cargo 자체의 진단은 고정된 툴체인으로도 판단할 수 있다.
+    Toolchain,
+}
+
+pub struct Rule {
+    pub id: &'static str,
+    since: RustVersion,
+    gate: Gate,
+    edition: u16,
+    topics: &'static [Topic],
+    recommendation: Recommendation,
+    pub summary: &'static str,
+    pub guidance: &'static str,
+    pub example: Option<&'static str>,
+}
+
+const fn rule(
+    id: &'static str,
+    minor: u64,
+    topics: &'static [Topic],
+    recommendation: Recommendation,
+    summary: &'static str,
+    guidance: &'static str,
+) -> Rule {
+    Rule {
+        id,
+        since: RustVersion::new(1, minor, 0),
+        gate: Gate::Msrv,
+        edition: 2015,
+        topics,
+        recommendation,
+        summary,
+        guidance,
+        example: None,
+    }
+}
+
+impl Rule {
+    const fn edition(mut self, minimum: u16) -> Self {
+        self.edition = minimum;
+        self
+    }
+
+    const fn toolchain(mut self) -> Self {
+        self.gate = Gate::Toolchain;
+        self
+    }
+
+    const fn example(mut self, code: &'static str) -> Self {
+        self.example = Some(code);
+        self
+    }
+
+    pub fn is_available(&self, target: &Target) -> bool {
+        let version = match self.gate {
+            Gate::Msrv => target.rust_version,
+            Gate::Toolchain => target.rust_version.max(target.toolchain_version()),
+        };
+        version.is_some_and(|actual| actual >= self.since)
+            && (self.edition == 2015 || target.edition.is_some_and(|actual| actual >= self.edition))
+    }
+
+    pub fn matches(&self, topics: &[Topic]) -> bool {
+        self.topics.iter().any(|topic| topics.contains(topic))
+    }
+
+    pub fn requirement(&self) -> String {
+        let mut requirement = match self.gate {
+            Gate::Msrv => self.since.to_string(),
+            Gate::Toolchain => format!("toolchain {}", self.since),
+        };
+        if self.edition != 2015 {
+            requirement.push_str(&format!(", Edition {}", self.edition));
+        }
+        requirement
+    }
+
+    pub fn strength(&self) -> &'static str {
+        match self.recommendation {
+            Standard => "",
+            Conditional => " (conditional)",
+            Optional => " (optional)",
+        }
+    }
+}
+
+pub fn find(ids: &[String]) -> Result<Vec<&'static Rule>, String> {
+    if ids.is_empty() {
+        return Err("explain requires at least one rule ID".to_owned());
+    }
+    ids.iter()
+        .map(|id| {
+            RULES
+                .iter()
+                .find(|rule| rule.id == id.as_str())
+                .ok_or_else(|| format!("unknown guideline ID `{id}`"))
+        })
+        .collect()
+}
+
+pub const RULES: &[Rule] = &[
+    rule(
+        "sync_view",
+        101,
+        &[Api, Concurrency],
+        Conditional,
+        "Make a type Sync with SyncView when its non-Sync field is only used through &mut.",
+        "`std::sync::SyncView<T>` is always `Sync`, because without `T: Sync` it only gives access through `&mut` (`as_mut`, `as_pin_mut`) or `into_inner`. Use it for a field such as an `mpsc::Receiver` or a boxed `Send` future in a type that must be `Sync`, instead of a `Mutex` that exists only for the bound or an `unsafe impl Sync`. Keep the `Mutex` when a `&self` method needs the value. It does not add `Send`.",
+    )
+    .example(include_str!("examples/sync_view.rs")),
+    rule(
+        "slice_split_once",
+        101,
+        &[Style, Collections],
+        Standard,
+        "Split a slice around its first or last matching element with split_once or rsplit_once.",
+        "Both return the parts before and after one matching element, without that element, or `None`. They replace `iter().position(..)` followed by manual `[..index]` and `[index + 1..]` slicing. The predicate matches a single element: keep a subslice search for a delimiter such as `b\"\\r\\n\"`, `split` or `splitn` for more than two parts, and `position` when the index itself is needed.",
+    ),
+    rule(
+        "cargo_trim_paths",
+        101,
+        &[Cargo],
+        Conditional,
+        "Keep local absolute paths out of distributed artifacts with the profile setting trim-paths = \"object\".",
+        "The default stays `\"none\"`. `\"object\"` remaps paths in executables and libraries; `\"all\"` also remaps diagnostics and JSON messages, which can break editors and tools. Cargo before 1.101 rejects a manifest that sets the key. With debuginfo, do not distribute the `*.trim-paths.json` file beside the artifact: it keeps the original paths. Linkers, build-script output, and external tools can still embed paths, so inspect the artifact before replacing a `--remap-path-prefix` setup.",
+    ),
+    rule(
+        "optimize_attribute",
+        101,
+        &[Performance],
+        Conditional,
+        "Override the optimization level of one measured function with #[optimize(size | speed | none)].",
+        "Annotate only when a size measurement or a profile shows the need; it has no effect at `opt-level=0`. Use `none` only while debugging; it conflicts with `#[inline]`, and overflow checks still follow the crate. It is a hint: never rely on it for correctness, constant-time code, or clearing secrets.",
+    ),
+    rule(
+        "drop_guard",
+        100,
+        &[ControlFlow, Concurrency],
+        Standard,
+        "Use core::mem::DropGuard instead of a private type that only runs cleanup at scope exit.",
+        "The closure runs on every exit path, including `?` and unwinding, and the guard derefs to its value. Keep `impl Drop` on a type that owns a resource, has methods or trait impls, or must be named where a closure type cannot be. `DropGuard<T, fn(T)>` names a non-capturing closure, unless its `Deref` would expose a more private type. Bind the guard to a named variable: `let _ = ..` drops it at once and is a compile error by default from Rust 1.101. Preserve drop order relative to other guards and locks, and keep a guard held across `.await` `Send`. On success, `DropGuard::dismiss` returns the value without cleanup; use it instead of a disarm flag or `mem::forget`.",
+    )
+    .example(include_str!("examples/drop_guard.rs")),
+    rule(
+        "never_type",
+        100,
+        &[Api, ControlFlow],
+        Optional,
+        "Write ! where a value or error is impossible.",
+        "`!` is allowed in every type position and `Infallible` is an alias of it, so existing signatures keep their contract. Write `Result<T, !>` or `-> !` in new code, and unwrap an infallible result with `let Ok(value) = result;`. Replacing existing `Infallible` changes only the spelling.",
+    ),
+    rule(
+        "trim_prefix_suffix",
+        100,
+        &[Style, Collections],
+        Standard,
+        "Use trim_prefix or trim_suffix when the remainder is needed whether or not the affix was present.",
+        "On `str`, slices, and `Path` they remove one matching affix if present and otherwise return the input, replacing `strip_prefix(affix).unwrap_or(value)`. Keep `strip_*` when the affix's presence matters, and `trim_start_matches` or `trim_end_matches` for repeated removal.",
+    ),
+    rule(
+        "cargo_unused_dependencies",
+        100,
+        &[Cargo, Lints],
+        Conditional,
+        "Treat Cargo's unused-dependency lints as candidates until every target using the table is built.",
+        "They come from the Cargo toolchain, not the MSRV, and `[lints.cargo]` sets their levels. A `--bin` or `-p` build can skip `[dependencies]`, and `[dev-dependencies]` are never checked. A dependency kept only to enable a transitive feature or pin a version is a known false positive.",
+    )
+    .toolchain(),
+    rule(
+        "cargo_min_publish_age",
+        100,
+        &[Cargo],
+        Conditional,
+        "Configure dependency cooldowns only as a reviewed supply-chain policy.",
+        "`[registry] global-min-publish-age` in `.cargo/config.toml` makes resolution skip versions published more recently than the window. Versions already in `Cargo.lock` stay, index entries without a publish time are never held back, and `cargo install` ignores it. `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` bypasses it for one update. Keep reviewing updates; a cooldown is not a complete defense.",
+    )
+    .toolchain(),
+    rule(
+        "raw_pointer_layout",
+        99,
+        &[Ffi, Unsafe],
+        Conditional,
+        "Query layout from a raw pointer where an existing unsafe boundary cannot form a reference.",
+        "Use `Layout::for_value_raw`, `size_of_val_raw`, or `align_of_val_raw` only there, and the safe reference-based APIs otherwise. Prove the metadata and size requirements of the chosen API. Knowing the layout does not make the pointer valid or dereferenceable.",
+    ),
+    rule(
+        "owned_lossy_utf8",
+        99,
+        &[Performance],
+        Conditional,
+        "Convert owned bytes lossily only when replacing invalid UTF-8 is already the contract.",
+        "Use `String::from_utf8_lossy_owned` for an owned `Vec<u8>` or `FromUtf8Error::into_utf8_lossy` for an owned error. Keep strict decoding for protocol, path, identifier, and signature bytes, and borrowed `from_utf8_lossy` when a `Cow<str>` is enough. Allocation reuse is not guaranteed; measure before claiming a gain.",
+    ),
+    rule(
+        "integer_format_into",
+        98,
+        &[Performance],
+        Conditional,
+        "Format integers into a reusable NumBuffer on a measured hot path.",
+        "`format_into` writes a primitive integer in decimal into a `core::fmt::NumBuffer` without the dynamic dispatch of general formatting. Keep `format!` and `write!` elsewhere.",
+    ),
+    rule(
+        "algebraic_float_ops",
+        98,
+        &[Performance],
+        Conditional,
+        "Use algebraic float methods only where non-deterministic rounding is acceptable.",
+        "`algebraic_add` and its siblings allow reassociation and wider vectorization. Use them on a measured hot path, never where reproducibility or exact rounding matters.",
+    ),
+    rule(
+        "cargo_build_warnings",
+        97,
+        &[Cargo, Lints],
+        Conditional,
+        "Deny warnings in CI with build.warnings instead of RUSTFLAGS.",
+        "`build.warnings` in Cargo configuration or `CARGO_BUILD_WARNINGS=deny` does not invalidate the build cache, unlike `RUSTFLAGS=-Dwarnings`. Use it where CI or workspace policy already treats warnings as failures.",
+    )
+    .toolchain(),
+    rule(
+        "assert_matches",
+        96,
+        &[Tests],
+        Standard,
+        "Use assert_matches! when a failure should show the value that did not match.",
+        "Prefer `assert_matches!` or `debug_assert_matches!` to `assert!(matches!(..))` when the value implements `Debug`. Import the macro explicitly from `core` or `std`, and avoid a clash with a third-party macro of the same name.",
+    ),
+    rule(
+        "core_range_types",
+        96,
+        &[Api, Collections],
+        Standard,
+        "Accept impl RangeBounds publicly, and store core::range types when a range must be Copy.",
+        "`core::range` types implement `IntoIterator` rather than `Iterator`, so they can be `Copy`. `impl RangeBounds` accepts both the new and the legacy types; range syntax still produces the legacy ones.",
+    ),
+    rule(
+        "if_let_guards",
+        95,
+        &[ControlFlow],
+        Standard,
+        "Bind a pattern in a match guard when the condition belongs to that arm.",
+        "An `if let` guard removes nesting inside the arm. Guard patterns do not count toward exhaustiveness, so keep the remaining arms complete.",
+    ),
+    rule(
+        "cfg_select",
+        95,
+        &[Platform],
+        Standard,
+        "Use cfg_select! for mutually exclusive compile-time branches.",
+        "It takes the first matching arm and can replace repeated `#[cfg]` blocks. Keep the branch order, and an explicit fallback where one is required.",
+    ),
+    rule(
+        "slice_array_windows",
+        94,
+        &[Collections],
+        Standard,
+        "Use array_windows for overlapping windows of a constant size.",
+        "It gives `&[T; N]`, so destructuring and indexing need no bounds reasoning. Keep `windows` for a dynamic size or a slice contract.",
+    ),
+    rule(
+        "cfg_attributes_in_asm",
+        93,
+        &[Ffi, Platform, Unsafe],
+        Conditional,
+        "Put #[cfg] on individual asm! lines instead of duplicating the block.",
+        "It works in `asm!`, `global_asm!`, and `naked_asm!`. Check the register, layout, and safety invariant for every resulting configuration.",
+    ),
+    rule(
+        "strict_integer_ops",
+        91,
+        &[Arithmetic],
+        Conditional,
+        "Use strict_* operations when overflow must panic in every build profile.",
+        "They fit an overflow that is a programming error. Use `checked_*`, `wrapping_*`, or `saturating_*` when that is the contract, and never turn invalid external input into a panic.",
+    ),
+    rule(
+        "const_generic_inference",
+        89,
+        &[Style],
+        Optional,
+        "Write _ for a const generic argument when the value is obvious.",
+        "It is allowed in expressions and bodies, not in item signatures. Keep an explicit value that communicates a contract.",
+    ),
+    rule(
+        "let_chains",
+        88,
+        &[ControlFlow],
+        Standard,
+        "Flatten related pattern and boolean conditions with let chains.",
+        "`if` and `while` can combine `let` patterns with boolean expressions. Use them when the condition stays readable. They need Edition 2024 because drop order depends on its `if let` temporary scopes.",
+    )
+    .edition(2024),
+    rule(
+        "trait_upcasting",
+        86,
+        &[Api],
+        Standard,
+        "Coerce dyn Subtrait to dyn Supertrait directly.",
+        "Drop an adapter method that only performs this conversion; keep one that is public surface or does more. Upcasting is not downcasting, and auto-trait requirements stay explicit.",
+    ),
+    rule(
+        "get_disjoint_mut",
+        86,
+        &[Collections, Unsafe],
+        Standard,
+        "Borrow several indices or keys mutably with get_disjoint_mut.",
+        "Slices and `HashMap` check overlap at run time, which replaces hand-written unsafe access. Keep `split_at_mut` when partitioning expresses the invariant better, and use the unchecked variants only with a safety proof.",
+    ),
+    rule(
+        "async_closures",
+        85,
+        &[Async],
+        Standard,
+        "Use an async closure when its future borrows from captured values.",
+        "An `async ||` closure can lend captures to its future, unlike a closure that returns an async block. Leave a clear `|| async { .. }` alone when its ownership already works.",
+    )
+    .edition(2018),
+    rule(
+        "precise_impl_trait_captures",
+        82,
+        &[Api, Async],
+        Conditional,
+        "Bound impl Trait captures with use<..> when the captured set is part of the contract.",
+        "It works on return-position `impl Trait` in free functions and inherent methods, and in trait definitions from Rust 1.87. Use it when overcapturing a lifetime or compatibility requires a precise set, and list every parameter the language requires, including the implicit `Self` in a trait. Edition 2024 captures every in-scope parameter by default.",
+    ),
+    rule(
+        "raw_borrow_operators",
+        82,
+        &[Unsafe],
+        Standard,
+        "Form pointers with &raw const or &raw mut when no reference may exist.",
+        "They replace `addr_of!` and reference-then-cast for a place that may be unaligned, dangling, or otherwise invalid as a reference. Later access must still satisfy provenance, alignment, initialization, aliasing, and lifetime rules.",
+    ),
+    rule(
+        "unsafe_extern_blocks",
+        82,
+        &[Ffi, Unsafe],
+        Standard,
+        "Declare foreign items in unsafe extern blocks and check each signature.",
+        "Mark a declaration `safe` only when every legal Rust call is sound. Edition 2024 requires the block marker, but automatic migration cannot validate a signature against the foreign ABI.",
+    ),
+    rule(
+        "unsafe_attributes",
+        82,
+        &[Ffi, Unsafe],
+        Standard,
+        "Write #[unsafe(..)] for no_mangle, export_name, and link_section.",
+        "Record the uniqueness, layout, or placement invariant. Edition 2024 requires the syntax; it does not make a conflicting symbol or an invalid section sound.",
+    ),
+    rule(
+        "lint_expect",
+        81,
+        &[Lints],
+        Conditional,
+        "Use #[expect(lint, reason = \"..\")] for a diagnostic that fires today.",
+        "The compiler then reports a stale override. Keep `#[allow(.., reason = \"..\")]` where generated code, macros, or other targets make the diagnostic uncertain.",
+    ),
+    rule(
+        "std_lazy_cell_lock",
+        80,
+        &[Concurrency],
+        Standard,
+        "Use LazyLock or LazyCell for new lazy initialization.",
+        "`LazyLock` is thread-safe and `LazyCell` is not. Keep an established crate whose extra behavior callers rely on.",
+    ),
+    rule(
+        "c_string_literals",
+        77,
+        &[Ffi],
+        Standard,
+        "Write c\"..\" for a static CStr.",
+        "The compiler checks for interior nul bytes, so no byte-string conversion is needed.",
+    )
+    .edition(2021),
+    rule(
+        "std_offset_of",
+        77,
+        &[Ffi, Unsafe],
+        Standard,
+        "Use std::mem::offset_of! when a field offset is really needed.",
+        "It replaces unsafe pointer tricks. It does not create a stable layout; keep the `repr` and FFI invariants.",
+    ),
+    rule(
+        "async_fn_in_trait",
+        75,
+        &[Api, Async],
+        Conditional,
+        "Use async fn in traits when callers need no bound that it cannot express.",
+        "The returned future's `Send` and other auto traits are not visible to callers of a public trait. Keep an explicit future or an established helper where a bound, compatibility, or dyn-compatibility contract needs it.",
+    )
+    .edition(2018),
+    rule(
+        "cargo_lints_table",
+        74,
+        &[Cargo, Lints],
+        Conditional,
+        "Keep shared lint policy in Cargo lint tables.",
+        "Prefer `[lints]` or inherited `[workspace.lints]` to broad `RUSTFLAGS` and scattered crate attributes, and keep inheritance explicit.",
+    ),
+    rule(
+        "std_once_cell_lock",
+        70,
+        &[Concurrency],
+        Standard,
+        "Use OnceLock or OnceCell for new one-time initialization.",
+        "`OnceLock` is thread-safe and `OnceCell` is not. Keep an established crate whose extra API callers rely on.",
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn target(minor: u64, edition: u16) -> Target {
+        Target {
+            rust_version: Some(RustVersion::new(1, minor, 0)),
+            edition: Some(edition),
+            ..Target::default()
+        }
+    }
+
+    fn by_id(id: &str) -> &'static Rule {
+        find(&[id.to_owned()]).expect("known rule ID")[0]
+    }
+
+    #[test]
+    fn edition_gates_match_compiler_probes() {
+        let gated = [
+            ("async_closures", 2018),
+            ("async_fn_in_trait", 2018),
+            ("c_string_literals", 2021),
+            ("let_chains", 2024),
+        ];
+        for (id, edition) in gated {
+            assert!(by_id(id).is_available(&target(101, edition)), "{id}");
+            assert!(!by_id(id).is_available(&target(101, edition - 3)), "{id}");
+            let unknown = Target {
+                edition: None,
+                ..target(101, edition)
+            };
+            assert!(!by_id(id).is_available(&unknown), "{id}");
+        }
+        for rule in RULES {
+            if !gated.iter().any(|(id, _)| *id == rule.id) {
+                assert!(rule.is_available(&target(101, 2015)), "{}", rule.id);
+            }
+        }
+    }
+
+    #[test]
+    fn msrv_gates_source_rules_and_toolchain_gates_cargo_configuration() {
+        let old_msrv = Target {
+            toolchain: Some("1.101.0".to_owned()),
+            ..target(81, 2021)
+        };
+        assert!(by_id("cargo_build_warnings").is_available(&old_msrv));
+        assert!(!by_id("cargo_trim_paths").is_available(&old_msrv));
+        assert!(!by_id("sync_view").is_available(&old_msrv));
+
+        let floating = Target {
+            toolchain: Some("stable".to_owned()),
+            ..target(81, 2021)
+        };
+        assert!(!by_id("cargo_build_warnings").is_available(&floating));
+        assert!(by_id("cargo_build_warnings").is_available(&target(97, 2021)));
+    }
+
+    #[test]
+    fn every_rule_starts_at_its_release_and_needs_a_known_version() {
+        for rule in RULES {
+            let minor = rule.since.minor();
+            assert!(rule.is_available(&target(minor, 2024)), "{}", rule.id);
+            assert!(!rule.is_available(&target(minor - 1, 2024)), "{}", rule.id);
+            let unknown = Target {
+                rust_version: None,
+                ..target(minor, 2024)
+            };
+            assert!(!rule.is_available(&unknown), "{}", rule.id);
+        }
+    }
+
+    #[test]
+    fn registry_is_complete_sorted_and_within_the_audited_range() {
+        assert!(RULES.is_sorted_by(|left, right| left.since >= right.since));
+        let mut ids = HashSet::new();
+        for rule in RULES {
+            assert!(ids.insert(rule.id), "duplicate ID: {}", rule.id);
+            assert!(!rule.topics.is_empty(), "{}", rule.id);
+            assert!(!rule.summary.is_empty(), "{}", rule.id);
+            assert!(!rule.guidance.is_empty(), "{}", rule.id);
+            assert!(
+                (COVERAGE_FLOOR..=AUDITED_THROUGH).contains(&rule.since),
+                "{}",
+                rule.id
+            );
+        }
+    }
+
+    #[test]
+    fn every_topic_has_content_and_every_heading_names_topics() {
+        for (names, body) in convention_sections() {
+            assert!(names.iter().all(Result::is_ok), "{names:?}");
+            assert!(body.lines().all(|line| line.starts_with("- ")), "{names:?}");
+        }
+        for (name, topic) in TOPICS {
+            let topics = [*topic];
+            assert!(
+                RULES.iter().any(|rule| rule.matches(&topics))
+                    || conventions(&topics).next().is_some(),
+                "{name}"
+            );
+        }
+    }
+}
