@@ -21,22 +21,37 @@ build_target="${cache_root}/build/${cli_version}/target"
 temp_dir=""
 cli_msrv="$(sed -n 's/^rust-version = "\([^"]*\)"$/\1/p' "${cli_dir}/Cargo.toml")"
 
-# 기본 툴체인이 CLI의 MSRV보다 낮을 수 있으므로 설치된 MSRV 툴체인을 우선 사용한다.
+resolve_msrv_toolchain() {
+	command -v rustup >/dev/null 2>&1 || return 1
+	rustup toolchain list 2>/dev/null | awk -v want="${cli_msrv}" '
+		{
+			name = $1
+			sub(/-.*/, "", name)
+			if (name == want || index(name, want ".") == 1) {
+				print $1
+				exit
+			}
+		}
+	'
+}
+
+# Prefer an installed CLI-MSRV toolchain when the default toolchain is older.
 build_cargo() {
-	if rustup run "${cli_msrv}" cargo --version >/dev/null 2>&1; then
-		rustup run "${cli_msrv}" cargo "$@"
+	msrv_toolchain="$(resolve_msrv_toolchain || true)"
+	if [ -n "${msrv_toolchain}" ] && rustup run "${msrv_toolchain}" cargo --version >/dev/null 2>&1; then
+		rustup run "${msrv_toolchain}" cargo "$@"
 	else
 		cargo "$@"
 	fi
 }
 
-if [ ! -x "${binary_path}" ]; then
+if [ "${MODERN_RUST_GUIDELINES_REBUILD:-0}" = "1" ] || [ ! -x "${binary_path}" ]; then
 	if ! command -v cargo >/dev/null 2>&1; then
 		echo "modern-rust-guidelines: Cargo is required to build the bundled CLI" >&2
 		exit 1
 	fi
 
-	# 샌드박스가 사용자 캐시 쓰기를 막으면 임시 디렉터리에 빌드하고, 실행이 끝나면 지운다.
+	# Fall back to a per-run temporary directory when a sandbox blocks cache writes.
 	if ! mkdir -p "${install_dir}" "${build_target}" 2>/dev/null || [ ! -w "${install_dir}" ] || [ ! -w "${build_target}" ]; then
 		if ! temp_dir="$(mktemp -d "${TMPDIR:-/tmp}/modern-rust-guidelines.XXXXXX")"; then
 			echo "modern-rust-guidelines: neither ${cache_root} nor a temporary directory is writable; run this once outside the sandbox" >&2
@@ -51,7 +66,6 @@ if [ ! -x "${binary_path}" ]; then
 
 	echo "modern-rust-guidelines: building ${cli_version} into ${install_dir}" >&2
 
-	# 의존성을 아직 내려받지 않았을 때만 네트워크를 쓴다.
 	if ! (cd "${cli_dir}" && CARGO_TARGET_DIR="${build_target}" build_cargo build --locked --release); then
 		echo "modern-rust-guidelines: the build failed; the first one downloads its dependencies, so if the network was blocked, run this once outside the sandbox" >&2
 		exit 1

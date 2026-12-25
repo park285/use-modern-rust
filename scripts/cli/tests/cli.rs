@@ -44,8 +44,25 @@ fn list_prints_only_the_requested_conventions_even_without_an_msrv() {
         run("list --rust-version 1.60 --topic errors --topic concurrency,async");
     assert!(success, "{output}");
     assert_eq!(output.matches("catch-all enum").count(), 1, "{output}");
-    assert_eq!(output.matches("detach nothing").count(), 1, "{output}");
+    assert_eq!(
+        output.matches("structured task ownership").count(),
+        1,
+        "{output}"
+    );
     assert!(!output.contains("undefined behavior"), "{output}");
+
+    let (success, rules_only) =
+        run("list --rust-version 1.85 --edition 2021 --topic errors,async --no-conventions");
+    assert!(success, "{rules_only}");
+    assert!(rules_only.contains("async_closures: "), "{rules_only}");
+    assert!(!rules_only.contains("catch-all enum"), "{rules_only}");
+
+    let (success, json_only) = run(
+        "list --rust-version 1.85 --edition 2021 --topic errors,async --no-conventions --format json",
+    );
+    assert!(success, "{json_only}");
+    let parsed: Value = serde_json::from_str(&json_only).expect("JSON");
+    assert_eq!(parsed["conventions"], Value::Array(Vec::new()));
 }
 
 #[test]
@@ -74,6 +91,10 @@ fn invalid_input_fails_with_a_reason() {
         ),
         (
             "list --rust-version 1.81 --rust-version 1.82 --topic api",
+            "only once",
+        ),
+        (
+            "list --rust-version 1.81 --topic api --no-conventions --no-conventions",
             "only once",
         ),
         ("list --rust-version 1.81 --topic", "requires a value"),
@@ -158,6 +179,43 @@ fn capture_bounds_in_traits_wait_for_their_own_release() {
             "{output}"
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_wrapper_caches_reuses_and_rebuilds_on_demand() {
+    let wrapper = concat!(env!("CARGO_MANIFEST_DIR"), "/../run-tool.sh");
+    let cache = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wrapper-cache");
+    let _ = std::fs::remove_dir_all(&cache);
+    let expected = format!("v{}\n", env!("CARGO_PKG_VERSION"));
+
+    let first = Command::new("sh")
+        .args([wrapper, "--version"])
+        .env("XDG_CACHE_HOME", &cache)
+        .output()
+        .expect("initial cached build");
+    let first_err = String::from_utf8_lossy(&first.stderr);
+    assert_eq!(first.stdout, expected.as_bytes(), "{first_err}");
+    assert!(first_err.contains("building "), "{first_err}");
+
+    let second = Command::new("sh")
+        .args([wrapper, "--version"])
+        .env("XDG_CACHE_HOME", &cache)
+        .output()
+        .expect("cached reuse");
+    let second_err = String::from_utf8_lossy(&second.stderr);
+    assert_eq!(second.stdout, expected.as_bytes(), "{second_err}");
+    assert!(second_err.is_empty(), "{second_err}");
+
+    let forced = Command::new("sh")
+        .args([wrapper, "--version"])
+        .env("XDG_CACHE_HOME", &cache)
+        .env("MODERN_RUST_GUIDELINES_REBUILD", "1")
+        .output()
+        .expect("forced rebuild");
+    let forced_err = String::from_utf8_lossy(&forced.stderr);
+    assert_eq!(forced.stdout, expected.as_bytes(), "{forced_err}");
+    assert!(forced_err.contains("building "), "{forced_err}");
 }
 
 #[cfg(unix)]

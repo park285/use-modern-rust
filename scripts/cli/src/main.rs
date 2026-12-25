@@ -14,8 +14,8 @@ mod target;
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 const USAGE: &str = "Usage:
-  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] --topic TOPIC[,TOPIC]... [--format text|json]
-  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] --topic TOPIC[,TOPIC]... [--format text|json]
+  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
+  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
   modern-rust-guidelines explain RULE_ID... [--format text|json]
   modern-rust-guidelines info
   modern-rust-guidelines --version
@@ -46,6 +46,7 @@ struct ListOptions {
     rust_version: Option<RustVersion>,
     edition: Option<u16>,
     topics: Vec<Topic>,
+    no_conventions: bool,
     format: Option<Format>,
 }
 
@@ -69,7 +70,7 @@ impl From<io::Error> for Failure {
 fn main() -> ExitCode {
     let message = match run(&mut io::stdout().lock()) {
         Ok(()) => return ExitCode::SUCCESS,
-        // `head`처럼 필요한 만큼만 읽고 닫는 쪽은 실패가 아니다.
+        // Downstream readers such as `head` may close stdout early.
         Err(Failure::Output(error)) if error.kind() == ErrorKind::BrokenPipe => {
             return ExitCode::SUCCESS;
         }
@@ -121,6 +122,7 @@ fn parse_list_options(arguments: Vec<String>) -> Result<ListOptions, String> {
                 let edition = target::parse_edition(&value()?)?;
                 options.edition.replace(edition).is_some()
             }
+            "--no-conventions" => std::mem::replace(&mut options.no_conventions, true),
             "--format" => options.format.replace(Format::parse(&value()?)?).is_some(),
             "--topic" => {
                 for name in value()?.split(',') {
@@ -161,7 +163,11 @@ fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
         .iter()
         .filter(|rule| rule.matches(&options.topics))
         .partition(|rule| rule.is_available(&target));
-    let conventions = rules::conventions(&options.topics);
+    let conventions: Vec<&str> = if options.no_conventions {
+        Vec::new()
+    } else {
+        rules::conventions(&options.topics).collect()
+    };
 
     if options.format == Some(Format::Json) {
         let summaries = |rules: &[&Rule]| -> Vec<Value> {
@@ -172,7 +178,7 @@ fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
             "notes": notes,
             "rules": summaries(&available),
             "withheld": summaries(&withheld),
-            "conventions": conventions.collect::<Vec<_>>(),
+            "conventions": conventions,
         });
         writeln!(out, "{document}")?;
         return Ok(());

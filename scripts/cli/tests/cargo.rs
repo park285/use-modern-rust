@@ -1,4 +1,4 @@
-//! 패키지 해석 결과를 실제 Cargo와 비교한다.
+//! Compares manifest and workspace resolution directly against `cargo metadata`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,7 +43,6 @@ impl Fixture {
             .expect("run the CLI")
     }
 
-    /// 패키지 이름은 마지막 디렉터리 이름과 같다.
     fn assert_same(&self, directory: &str) {
         let name = directory.rsplit('/').next().unwrap_or(directory);
         let cargo = self.cargo(directory);
@@ -187,6 +186,65 @@ fn invalid_manifests_are_rejected_like_cargo_does() {
     );
     for directory in ["duplicate", "too-old", "no-value", "range"] {
         fixture.assert_both_reject(directory);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn symlinked_paths_and_uncreated_files_match_cargo() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = Fixture::new(
+        "symlinks",
+        &[
+            (
+                "real-ws",
+                "[workspace]\nresolver = \"3\"\nmembers = [\"crates/member\"]\n[workspace.package]\nedition = \"2024\"\nrust-version = \"1.88\"\n",
+            ),
+            (
+                "real-ws/crates/member",
+                &format!("[package]\nname = \"member\"\n{INHERITING}"),
+            ),
+        ],
+    );
+    fs::create_dir_all(fixture.0.join("outside")).expect("create outside dir");
+    symlink(fixture.0.join("real-ws"), fixture.0.join("outside/ws-link"))
+        .expect("symlink workspace");
+    symlink(
+        fixture.0.join("real-ws/crates/member"),
+        fixture.0.join("outside/member-link"),
+    )
+    .expect("symlink member");
+    symlink(
+        fixture.0.join("real-ws/crates/member/src/lib.rs"),
+        fixture.0.join("outside/lib-link.rs"),
+    )
+    .expect("symlink source file");
+
+    fixture.assert_same("real-ws/crates/member");
+    for candidate in [
+        "outside/ws-link/crates/member/src/lib.rs",
+        "outside/ws-link/crates/member/src/not_created_yet.rs",
+        "outside/member-link/src/lib.rs",
+        "outside/member-link/src/not_created_yet.rs",
+        "outside/lib-link.rs",
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_modern-rust-guidelines"))
+            .args(["list", "--topic", "errors", "--file-path"])
+            .arg(fixture.0.join(candidate))
+            .output()
+            .expect("run the CLI");
+        assert!(
+            output.status.success(),
+            "{candidate}: {}",
+            text(&output.stderr)
+        );
+        let stdout = text(&output.stdout);
+        assert_eq!(
+            stdout.lines().next(),
+            Some("member: MSRV 1.88, Edition 2024"),
+            "{candidate}: {stdout}"
+        );
     }
 }
 

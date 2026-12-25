@@ -1,4 +1,4 @@
-//! `explain`이 보여 주는 예제를 컴파일하고 실행한다. CLI와 달리 검토한 최신 Rust가 필요하다.
+//! Compiles and exercises the executable examples embedded by `explain`.
 
 pub mod cfg_select;
 pub mod core_range_types;

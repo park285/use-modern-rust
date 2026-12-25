@@ -77,7 +77,7 @@ pub fn topic_names() -> String {
     names.join(", ")
 }
 
-/// 문서의 절을 제목에 적힌 주제와 본문으로 나눈다.
+/// Splits `conventions.md` into `(heading_topics, body)` pairs.
 fn convention_sections() -> impl Iterator<Item = (Vec<Result<Topic, String>>, &'static str)> {
     CONVENTIONS.split("\n## ").skip(1).map(|section| {
         let (heading, body) = section.split_once('\n').unwrap_or((section, ""));
@@ -98,12 +98,12 @@ pub enum Recommendation {
     Optional,
 }
 
-/// 기능을 읽거나 실행하는 주체에 따라 비교할 버전이 다르다.
+/// Selects which version unlocks a rule.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Gate {
-    /// 소스와 매니페스트는 지원하는 모든 툴체인이 읽으므로 MSRV로 판단한다.
+    /// Source syntax and `Cargo.toml` keys must work on every supported MSRV compiler.
     Msrv,
-    /// Cargo 설정과 Cargo 자체의 진단은 고정된 툴체인으로도 판단할 수 있다.
+    /// `.cargo/config.toml` keys and Cargo diagnostics depend only on the running toolchain.
     Toolchain,
 }
 
@@ -120,7 +120,7 @@ pub struct Rule {
     pub example: Option<&'static str>,
 }
 
-/// 규칙 표는 상수이므로 공지 날짜가 없는 릴리스를 쓰면 컴파일되지 않는다.
+/// Fails at compile time if a rule names a release with no recorded announcement date.
 const fn announcement_date(minor: u64) -> &'static str {
     match minor {
         101 => "2026/12/24",
@@ -657,11 +657,16 @@ mod tests {
         assert!(!by_id("cargo_trim_paths").is_available(&old_msrv));
         assert!(!by_id("sync_view").is_available(&old_msrv));
 
-        let floating = Target {
-            toolchain: Some("stable".to_owned()),
-            ..target(81, 2021)
-        };
-        assert!(!by_id("cargo_build_warnings").is_available(&floating));
+        for channel in ["stable", "beta", "nightly"] {
+            let floating = Target {
+                toolchain: Some(channel.to_owned()),
+                ..target(81, 2021)
+            };
+            assert!(
+                !by_id("cargo_build_warnings").is_available(&floating),
+                "{channel}"
+            );
+        }
         assert!(by_id("cargo_build_warnings").is_available(&target(97, 2021)));
     }
 

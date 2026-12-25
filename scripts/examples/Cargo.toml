@@ -2,9 +2,9 @@
 name = "modern-rust-guidelines-examples"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.101.0"
+rust-version = "1.101"
 license = "MIT OR Apache-2.0"
 publish = false
 
-# 프로젝트 안에 설치해도 상위 워크스페이스에 속하지 않게 한다.
+# Isolate from any enclosing Cargo workspace when installed inside a project.
 [workspace]

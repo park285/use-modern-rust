@@ -128,7 +128,7 @@ impl fmt::Display for Target {
     }
 }
 
-/// 파싱한 TOML 파일. 형식이 다른 값은 추측하지 않고 오류로 돌려준다.
+/// Parsed TOML document; unexpected value types fail closed rather than guessing.
 struct Document {
     path: PathBuf,
     table: Table,
@@ -175,7 +175,6 @@ impl Document {
         self.table.contains_key("workspace")
     }
 
-    /// `name.workspace = true`인지 확인한다.
     fn inherits(&self, name: &str) -> Result<bool, String> {
         let keys = ["package", name];
         let Some(Value::Table(field)) = self.get(&keys) else {
@@ -198,16 +197,22 @@ impl Document {
         })
     }
 
-    /// Cargo와 같이 경로 접두사로 비교하며, `members`에 직접 적힌 경로는 `exclude`보다 우선한다.
+    /// Matches Cargo's prefix rule, where an explicit `members` entry overrides `exclude`.
     fn excludes(&self, package_dir: &Path) -> Result<bool, String> {
+        let package_dir = normalize_existing(package_dir);
+        let root_dir = parent(&self.path);
         let lists = |key| -> Result<bool, String> {
             let paths = self.strings(&["workspace", key])?;
             Ok(paths
                 .iter()
-                .any(|path| package_dir.starts_with(parent(&self.path).join(path))))
+                .any(|path| package_dir.starts_with(normalize_existing(&root_dir.join(path)))))
         };
         Ok(lists("exclude")? && !lists("members")?)
     }
+}
+
+fn normalize_existing(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
 pub fn resolve(file_path: &Path) -> Result<Target, String> {
@@ -240,18 +245,30 @@ pub fn resolve(file_path: &Path) -> Result<Target, String> {
 fn find_nearest_manifest(file_path: &Path) -> Result<PathBuf, String> {
     let path = std::path::absolute(file_path)
         .map_err(|error| format!("cannot resolve {}: {error}", file_path.display()))?;
-    let start = if path.is_dir() {
-        Some(path.as_path())
-    } else {
-        path.parent()
+    let search = |target: &Path| {
+        let start = if target.is_dir() {
+            Some(target)
+        } else {
+            target.parent()
+        };
+        start
+            .into_iter()
+            .flat_map(Path::ancestors)
+            .map(|directory| directory.join("Cargo.toml"))
+            .find(|candidate| candidate.is_file())
     };
-    start
-        .into_iter()
-        .flat_map(Path::ancestors)
-        .map(|directory| directory.join("Cargo.toml"))
-        .find(|candidate| candidate.is_file())
-        .map(|candidate| candidate.canonicalize().unwrap_or(candidate))
-        .ok_or_else(|| format!("no Cargo.toml found at or above {}", file_path.display()))
+    if let Some(manifest) = search(&path) {
+        return Ok(manifest);
+    }
+    if let Ok(canonical) = file_path.canonicalize() {
+        if let Some(manifest) = search(&canonical) {
+            return Ok(manifest);
+        }
+    }
+    Err(format!(
+        "no Cargo.toml found at or above {}",
+        file_path.display()
+    ))
 }
 
 fn find_workspace(manifest: &Document) -> Result<Document, String> {
@@ -265,11 +282,25 @@ fn find_workspace(manifest: &Document) -> Result<Document, String> {
         };
     }
 
-    for directory in package_dir.ancestors().skip(1) {
-        let path = directory.join("Cargo.toml");
-        if path.is_file() {
-            let root = Document::read(&path)?;
-            if root.is_workspace() && !root.excludes(package_dir)? {
+    let search = |start: &Path| -> Result<Option<Document>, String> {
+        for directory in start.ancestors().skip(1) {
+            let path = directory.join("Cargo.toml");
+            if path.is_file() {
+                let root = Document::read(&path)?;
+                if root.is_workspace() && !root.excludes(start)? {
+                    return Ok(Some(root));
+                }
+            }
+        }
+        Ok(None)
+    };
+    if let Some(root) = search(package_dir)? {
+        return Ok(root);
+    }
+    if let Ok(canonical_manifest) = manifest.path.canonicalize() {
+        let canonical_dir = parent(&canonical_manifest);
+        if canonical_dir != package_dir {
+            if let Some(root) = search(canonical_dir)? {
                 return Ok(root);
             }
         }
@@ -289,27 +320,39 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 fn find_toolchain(manifest_path: &Path) -> Result<Option<String>, String> {
-    for directory in parent(manifest_path).ancestors() {
-        let modern = directory.join("rust-toolchain.toml");
-        let legacy = directory.join("rust-toolchain");
-        match (modern.is_file(), legacy.is_file()) {
-            (true, true) => {
-                return Err(format!(
-                    "both rust-toolchain.toml and rust-toolchain exist in {}",
-                    directory.display()
-                ));
+    let search = |start: &Path| -> Result<Option<String>, String> {
+        for directory in start.ancestors() {
+            let modern = directory.join("rust-toolchain.toml");
+            let legacy = directory.join("rust-toolchain");
+            match (modern.is_file(), legacy.is_file()) {
+                (true, true) => {
+                    return Err(format!(
+                        "both rust-toolchain.toml and rust-toolchain exist in {}",
+                        directory.display()
+                    ));
+                }
+                (true, false) => return toolchain_channel(&modern),
+                (false, true) => {
+                    let contents = read(&legacy)?;
+                    let channel = contents.trim();
+                    return if channel.contains(['[', '=']) {
+                        toolchain_channel(&legacy)
+                    } else {
+                        Ok(Some(channel.to_owned()))
+                    };
+                }
+                (false, false) => {}
             }
-            (true, false) => return toolchain_channel(&modern),
-            (false, true) => {
-                let contents = read(&legacy)?;
-                let channel = contents.trim();
-                return if channel.contains(['[', '=']) {
-                    toolchain_channel(&legacy)
-                } else {
-                    Ok(Some(channel.to_owned()))
-                };
-            }
-            (false, false) => {}
+        }
+        Ok(None)
+    };
+    if let Some(channel) = search(parent(manifest_path))? {
+        return Ok(Some(channel));
+    }
+    if let Ok(canonical) = manifest_path.canonicalize() {
+        let canonical_dir = parent(&canonical);
+        if canonical_dir != parent(manifest_path) {
+            return search(canonical_dir);
         }
     }
     Ok(None)
