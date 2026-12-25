@@ -67,8 +67,26 @@ jobs:
           test ! -e "${dist_dir}/scripts/cli/tests"
           test ! -e "${dist_dir}/scripts/check-msrv.sh"
           test -f "${dist_dir}/SKILL.md"
+          test -f "${dist_dir}/CONTRIBUTING.md"
+          test -f "${dist_dir}/CHANGELOG.md"
           test -f "${dist_dir}/references/conventions.md"
           test -f "${dist_dir}/scripts/examples/src/sync_view.rs"
+
+          python3 - "${dist_dir}" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1]).resolve()
+          link_pattern = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+          for md in sorted(root.rglob("*.md")):
+              for raw in link_pattern.findall(md.read_text()):
+                  target = raw.strip().split()[0].split("#", 1)[0]
+                  if not target or re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", target):
+                      continue
+                  resolved = (md.parent / target).resolve()
+                  assert resolved.exists() and resolved.is_relative_to(root), f"{md}: broken link {raw}"
+          PY
 
           version_out="$(XDG_CACHE_HOME="${cache_dir}" sh "${dist_dir}/scripts/run-tool.sh" --version)"
           test "${version_out}" = "$(cat scripts/VERSION)"

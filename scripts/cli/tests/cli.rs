@@ -169,6 +169,43 @@ fn a_reader_that_closes_the_pipe_early_is_not_an_error() {
 }
 
 #[test]
+fn cargo_only_rules_explain_their_toolchain_basis_and_accept_cargo_version() {
+    let (success, default_msrv) = run("list --rust-version 1.81 --edition 2021 --topic cargo");
+    assert!(success, "{default_msrv}");
+    assert!(
+        default_msrv.contains(
+            "Note: Cargo-only rules use MSRV 1.81 because no numeric rust-toolchain is pinned"
+        ),
+        "{default_msrv}"
+    );
+    assert!(
+        default_msrv.contains("Do not use here: ")
+            && default_msrv.contains("cargo_build_warnings (toolchain 1.97)"),
+        "{default_msrv}"
+    );
+
+    let (success, explicit_cargo) =
+        run("list --rust-version 1.81 --edition 2021 --cargo-version 1.100 --topic cargo");
+    assert!(success, "{explicit_cargo}");
+    assert!(
+        explicit_cargo.contains(
+            "Note: Cargo-only rules use --cargo-version 1.100; source and Cargo.toml rules stay on MSRV 1.81."
+        ),
+        "{explicit_cargo}"
+    );
+    assert!(
+        explicit_cargo.contains("cargo_build_warnings (conditional): "),
+        "{explicit_cargo}"
+    );
+    assert!(
+        explicit_cargo
+            .split_once("Do not use here: ")
+            .is_some_and(|(_, withheld)| withheld.contains("cargo_trim_paths (1.101)")),
+        "{explicit_cargo}"
+    );
+}
+
+#[test]
 fn capture_bounds_in_traits_wait_for_their_own_release() {
     for (minor, in_traits) in [(82, false), (86, false), (87, true)] {
         let (_, output) = run(&format!("list --rust-version 1.{minor} --topic api"));

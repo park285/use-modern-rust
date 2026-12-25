@@ -2,6 +2,13 @@
 
 Notable changes to `use-modern-rust` are documented in this file.
 
+## v0.6.7 — 2026-12-26
+
+### Guidelines, CLI, and packaging
+- Refined the `async, concurrency` timeout convention so it distinguishes timing out a wait on a separately spawned task from dropping an inline `Future` that cancels the operation on drop.
+- Added explicit `Note:` reporting of the Cargo-only version basis when `cargo` or `lints` topics are queried, along with an optional `--cargo-version VERSION` flag for projects whose CI pins a known Cargo release above the MSRV while keeping the conservative default.
+- Included `CONTRIBUTING.md` and `CHANGELOG.md` in `git archive` distributions so relative links in `README.md` work offline, and added automated archive Markdown link verification in CI.
+
 ## v0.6.6 — 2026-12-26
 
 ### Guidelines and optimization

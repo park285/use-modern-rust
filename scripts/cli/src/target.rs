@@ -69,11 +69,17 @@ pub struct Target {
     pub rust_version: Option<RustVersion>,
     pub edition: Option<u16>,
     pub toolchain: Option<String>,
+    pub cargo_version: Option<RustVersion>,
 }
 
 impl Target {
     pub fn toolchain_version(&self) -> Option<RustVersion> {
         RustVersion::parse(self.toolchain.as_deref()?).ok()
+    }
+
+    pub fn effective_cargo_version(&self) -> Option<RustVersion> {
+        self.cargo_version
+            .or_else(|| self.rust_version.max(self.toolchain_version()))
     }
 
     pub fn to_json(&self) -> serde_json::Value {
@@ -239,6 +245,7 @@ pub fn resolve(file_path: &Path) -> Result<Target, String> {
         rust_version: rust_version.map(RustVersion::parse).transpose()?,
         edition: Some(edition.map_or(Ok(2015), parse_edition)?),
         toolchain: find_toolchain(&manifest.path)?,
+        cargo_version: None,
     })
 }
 

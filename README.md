@@ -53,6 +53,8 @@ ln -s ~/.agents/skills/use-modern-rust ~/.claude/skills/use-modern-rust
 sh ~/.agents/skills/use-modern-rust/scripts/run-tool.sh --version
 ```
 
+To pin a specific tagged release instead of tracking `main`, pass `--branch <tag>` to `git clone` (for example `--branch v0.6.7`) or extract a release archive from [GitHub Releases](https://github.com/park285/use-modern-rust/releases).
+
 To omit the evaluation cases (`evals/`) from your installed checkout—recommended for a leaner checkout and required before running `evals/run.py` so agents cannot stumble onto benchmark answers—enable sparse checkout:
 
 ```sh

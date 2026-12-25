@@ -187,10 +187,14 @@ impl Rule {
         self
     }
 
+    pub fn is_toolchain_gated(&self) -> bool {
+        self.gate == Gate::Toolchain
+    }
+
     pub fn is_available(&self, target: &Target) -> bool {
         let version = match self.gate {
             Gate::Msrv => target.rust_version,
-            Gate::Toolchain => target.rust_version.max(target.toolchain_version()),
+            Gate::Toolchain => target.effective_cargo_version(),
         };
         version.is_some_and(|actual| actual >= self.since)
             && (self.edition == 2015 || target.edition.is_some_and(|actual| actual >= self.edition))

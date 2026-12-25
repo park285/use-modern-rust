@@ -34,7 +34,7 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 ## async, concurrency
 
 - Stay synchronous unless awaiting; prefer `async fn` unless a named future is needed for a `Send` or lifetime bound, layout, or measured cost.
-- Prefer structured task ownership: give every task an explicit lifecycle and failure policy, and detach a task only when its independent lifetime and failure behavior are intentional. A timeout stops waiting, not the work—capacity and ownership stay held until the task ends, keeping shutdown and backpressure intact.
+- Prefer structured task ownership: give every task an explicit lifecycle and failure policy, and detach a task only when its independent lifetime and failure behavior are intentional. Distinguish timing out a wait from cancelling the underlying work: check whether dropping the future cancels the operation or leaves a separately spawned task running, and preserve ownership, capacity, shutdown, and backpressure until the work actually ends.
 - Avoid holding blocking locks or non-`Send` borrows across `.await`.
 - Keep long-running CPU work and blocking operations off async executor threads; when cooperative yielding is needed, choose its frequency from measured latency, throughput, and the runtime's scheduling behavior.
 - A library `static` or thread-local is per crate version, not process-global; pass state explicitly except for caches. Prefer explicit initialization: avoid running code before `main` unless a platform, runtime, or integration contract requires it.

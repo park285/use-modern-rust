@@ -14,8 +14,8 @@ mod target;
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 const USAGE: &str = "Usage:
-  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
-  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
+  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] [--cargo-version VERSION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
+  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] [--cargo-version VERSION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
   modern-rust-guidelines explain RULE_ID... [--format text|json]
   modern-rust-guidelines info
   modern-rust-guidelines --version
@@ -45,6 +45,7 @@ struct ListOptions {
     file_path: Option<PathBuf>,
     rust_version: Option<RustVersion>,
     edition: Option<u16>,
+    cargo_version: Option<RustVersion>,
     topics: Vec<Topic>,
     no_conventions: bool,
     format: Option<Format>,
@@ -118,6 +119,10 @@ fn parse_list_options(arguments: Vec<String>) -> Result<ListOptions, String> {
                 let version = RustVersion::parse(&value()?)?;
                 options.rust_version.replace(version).is_some()
             }
+            "--cargo-version" => {
+                let version = RustVersion::parse(&value()?)?;
+                options.cargo_version.replace(version).is_some()
+            }
             "--edition" => {
                 let edition = target::parse_edition(&value()?)?;
                 options.edition.replace(edition).is_some()
@@ -156,6 +161,7 @@ fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
     };
     target.rust_version = options.rust_version.or(target.rust_version);
     target.edition = options.edition.or(target.edition);
+    target.cargo_version = options.cargo_version;
     target.check_edition()?;
 
     let notes = notes(&options, &target);
@@ -225,7 +231,47 @@ fn notes(options: &ListOptions, target: &Target) -> Vec<String> {
         )),
         Some(_) => {}
     }
+    if RULES
+        .iter()
+        .any(|rule| rule.matches(&options.topics) && rule.is_toolchain_gated())
+    {
+        notes.extend(cargo_gate_note(target));
+    }
     notes
+}
+
+fn cargo_gate_note(target: &Target) -> Option<String> {
+    let msrv_clause = match target.rust_version {
+        Some(msrv) => format!("source and Cargo.toml rules stay on MSRV {msrv}."),
+        None => "source and Cargo.toml rules remain withheld without an MSRV.".to_owned(),
+    };
+    if let Some(cargo) = target.cargo_version {
+        return Some(format!(
+            "Cargo-only rules use --cargo-version {cargo}; {msrv_clause}"
+        ));
+    }
+    match (
+        &target.toolchain,
+        target.toolchain_version(),
+        target.rust_version,
+    ) {
+        (_, Some(tc), Some(msrv)) if tc > msrv => Some(format!(
+            "Cargo-only rules use pinned toolchain {tc} (verify CI runs at least Cargo {tc}); {msrv_clause}"
+        )),
+        (_, Some(tc), None) => Some(format!(
+            "Cargo-only rules use pinned toolchain {tc} (verify CI runs at least Cargo {tc}); {msrv_clause}"
+        )),
+        (Some(channel), None, Some(msrv)) => Some(format!(
+            "toolchain `{channel}` is not a fixed version, so Cargo-only rules use MSRV {msrv} (pass --cargo-version VERSION if CI pins a known Cargo)."
+        )),
+        (Some(channel), None, None) => Some(format!(
+            "toolchain `{channel}` is not a fixed version, so Cargo-only rules are withheld (pass --cargo-version VERSION if CI pins a known Cargo)."
+        )),
+        (None, None, Some(msrv)) => Some(format!(
+            "Cargo-only rules use MSRV {msrv} because no numeric rust-toolchain is pinned (pass --cargo-version VERSION if CI pins a newer Cargo)."
+        )),
+        _ => None,
+    }
 }
 
 fn explain(out: &mut impl Write, arguments: Vec<String>) -> Result<(), Failure> {

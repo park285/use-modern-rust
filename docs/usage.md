@@ -46,7 +46,7 @@ Invalid arguments or manifests write an error message to `stderr` and exit with 
 
 ## Version resolution
 
-The CLI reads `edition` and `rust-version` from the nearest `Cargo.toml` (following `workspace = true` inheritance and `package.workspace`). When `rust-version` is omitted, every MSRV-gated rule is withheld rather than guessed. A numeric `rust-toolchain.toml` channel unlocks only Cargo-level configuration rules (`version_source: "msrv or toolchain"`), never source syntax; floating channels such as `stable`, `beta`, or `nightly` are not treated as a specific version.
+The CLI reads `edition` and `rust-version` from the nearest `Cargo.toml` (following `workspace = true` inheritance and `package.workspace`). When `rust-version` is omitted, every MSRV-gated rule is withheld rather than guessed. A numeric `rust-toolchain.toml` channel unlocks only Cargo-level configuration rules (`version_source: "msrv or toolchain"`), never source syntax or `Cargo.toml` manifest keys; floating channels such as `stable`, `beta`, or `nightly` are not treated as a specific version, and the host's installed `cargo` is never assumed to match CI. When querying `cargo` or `lints`, `list` prints a `Note:` stating which version governed Cargo-only rules, and accepts `--cargo-version VERSION` when CI pins a known Cargo release above the MSRV.
 
 Note that the CLI's own build MSRV (`1.85`) is separate from the target crate's MSRV: the CLI can analyze crates targeting Rust `1.70`, `1.81`, `1.101`, or no declared MSRV at all.
 
