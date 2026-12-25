@@ -70,10 +70,17 @@ rm -rf ~/.agents/skills/use-modern-rust "${XDG_CACHE_HOME:-$HOME/.cache}/modern-
 
 ## Develop
 
-[Maintenance](references/maintenance.md) explains where each rule lives, how to add one, and what to do for a new Rust release. `sh scripts/check-msrv.sh` runs the tests, including a comparison with real `cargo metadata` results. `sh scripts/check-rule-versions.sh` compiles a probe for every rule on the release it names and on the one before. `evals/run.py` measures how Claude Code, Codex, and OMP do on small Rust tasks with and without the skill.
+[Maintenance](references/maintenance.md) explains where each rule lives, how to add one, and what to do for a new Rust release. `sh scripts/check-msrv.sh` runs the tests, including a comparison with real `cargo metadata` results. `sh scripts/check-rule-versions.sh` compiles a probe for every rule on the release it names and on the one before. `evals/run.py` gives small Rust tasks to Claude Code, Codex, and OMP, with and without the skill, and builds the results on the MSRV of each task.
 
 ## License
 
 Licensed under either the [Apache License 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Unless you state otherwise, a contribution you submit is licensed the same way.
 
-Some conventions build on ideas from the Microsoft Pragmatic Rust Guidelines (MIT) and the Google Rust Style Guide (CC-BY 3.0), rewritten for this skill.
+## Acknowledgements
+
+The conventions in this skill draw on ideas from:
+
+- [Microsoft Pragmatic Rust Guidelines](https://github.com/microsoft/rust-guidelines) ([MIT](https://github.com/microsoft/rust-guidelines/blob/main/LICENSE.md))
+- [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/))
+
+These ideas were selected, rewritten, and combined with our own engineering practices for this skill.
