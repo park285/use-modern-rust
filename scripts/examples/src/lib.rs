@@ -77,8 +77,8 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut inbox = sync_view::Inbox::new(receiver);
         sender.send(7).expect("receiver is alive");
-        assert_eq!(inbox.next(), Some(7));
+        assert_eq!(inbox.receive(), Some(7));
         drop(sender);
-        assert_eq!(inbox.next(), None);
+        assert_eq!(inbox.receive(), None);
     }
 }

@@ -10,7 +10,7 @@ impl Inbox {
         Self { receiver }
     }
 
-    pub fn next(&mut self) -> Option<u32> {
+    pub fn receive(&mut self) -> Option<u32> {
         self.receiver.as_mut().recv().ok()
     }
 }
