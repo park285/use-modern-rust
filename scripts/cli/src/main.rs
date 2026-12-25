@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use rules::{Rule, Topic, AUDITED_THROUGH, AUDIT_DATE, COVERAGE_FLOOR, RULES};
+use rules::{AUDIT_DATE, AUDITED_THROUGH, COVERAGE_FLOOR, RULES, Rule, Topic};
 use target::{RustVersion, Target};
 
 mod rules;

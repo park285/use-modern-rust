@@ -1,4 +1,4 @@
-use std::sync::{mpsc::Receiver, SyncView};
+use std::sync::{SyncView, mpsc::Receiver};
 
 pub struct Inbox {
     receiver: SyncView<Receiver<u32>>,
