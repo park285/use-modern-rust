@@ -1,0 +1,1 @@
+The offsets in src/lib.rs are typed by hand, and one was wrong after a field was added. Make the compiler compute them. Also export a C function named frame_length that takes a pointer to a Frame and returns the length from its header, or 0 for a null pointer.

@@ -5,14 +5,27 @@
 
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 import run
 
-DECLARED = {"name": "names", "rust-version": "1.85", "edition": "2021"}
-ANSWER = "names: MSRV 1.85, Edition 2021\nasync_closures: ..."
+CASE = run.CASES / "trait-captures"
+DECLARED = run.load(CASE)[1]
+OTHER_CASE = run.CASES / "release-paths"
+
+
+def cli(*arguments, check=True):
+    command = ["sh", run.ROOT / "scripts/run-tool.sh", "list", "--topic", "api", *arguments]
+    result = subprocess.run(command, capture_output=True, text=True, check=check)
+    return result.stdout if result.returncode == 0 else result.stderr + result.stdout
+
+
+BY_FILE = ("--file-path", CASE / "project/src/lib.rs")
+BY_VERSION = ("--rust-version", "1.85", "--edition", "2021")
+JSON = ("--format", "json")
 
 
 def transcripts(output):
@@ -24,6 +37,17 @@ def transcripts(output):
         "claude": {"type": "user", "message": {"content": [result]}},
         "codex": {"type": "item.completed", "item": command},
         "omp": {"type": "tool_execution_end", "result": {"content": content}},
+    }
+
+
+def tool_calls(command_text):
+    """The event in which each agent invokes a shell command."""
+    tool_use = {"type": "tool_use", "name": "Bash", "input": {"command": command_text}}
+    item = {"type": "command_execution", "command": command_text, "aggregated_output": ""}
+    return {
+        "claude": {"type": "assistant", "message": {"content": [tool_use]}},
+        "codex": {"type": "item.completed", "item": item},
+        "omp": {"type": "tool_execution_start", "toolName": "bash", "args": {"command": command_text}},
     }
 
 
@@ -46,21 +70,119 @@ class Grade(unittest.TestCase):
 
 
 class UsedCli(unittest.TestCase):
-    def test_the_answer_of_the_cli_counts_for_every_agent(self):
-        for agent, event in transcripts(ANSWER).items():
-            with self.subTest(agent=agent):
-                self.assertTrue(run.used_cli(json.dumps(event), DECLARED))
-
-    def test_anything_else_does_not_count(self):
-        skill = (run.ROOT / "SKILL.md").read_text()
-        guide = (run.ROOT / "docs/ai-install.md").read_text()
-        other = "stats: MSRV 1.85, Edition 2021"
-        for output in (skill, guide, other):
+    def test_text_and_json_cli_responses_count_for_every_agent(self):
+        pretty_json = json.dumps(json.loads(cli(*BY_FILE, *JSON)), indent=2)
+        outputs = [
+            f"[package]\n{cli(*BY_FILE)}done\n",
+            cli(*BY_VERSION),
+            f"[package]\n{cli(*BY_FILE, *JSON)}done\n",
+            cli(*BY_VERSION, *JSON),
+            f"before\n{pretty_json}\nafter\n",
+        ]
+        for output in outputs:
             for agent, event in transcripts(output).items():
-                with self.subTest(agent=agent, output=output[:40]):
+                with self.subTest(agent=agent, output=output[:30]):
+                    self.assertTrue(run.used_cli(json.dumps(event), DECLARED))
+
+    def test_other_package_wrong_versions_plain_json_mentions_and_failures_do_not_count(self):
+        other_package_file = ("--file-path", OTHER_CASE / "project/stats/src/lib.rs")
+        wrong_msrv = ("--rust-version", "1.81", "--edition", "2021")
+        wrong_edition = ("--rust-version", "1.85", "--edition", "2024")
+        failed_cli = cli("--rust-version", "1.70", "--edition", "2024", check=False)
+        plain_json_docs = [
+            json.dumps({"name": "names", "version": "0.1.0"}),
+            json.dumps({"target": {"package": "names", "msrv": "1.85", "edition": 2021}}),
+            json.dumps(
+                {
+                    "target": {"package": "stats", "msrv": "1.85", "edition": 2021},
+                    "rules": [],
+                    "withheld": [],
+                    "conventions": [],
+                }
+            ),
+            json.dumps(
+                {
+                    "target": {"package": "names", "msrv": "1.85", "edition": "2021"},
+                    "rules": [],
+                    "withheld": [],
+                    "conventions": [],
+                }
+            ),
+        ]
+        rejected_outputs = [
+            (run.ROOT / "SKILL.md").read_text(),
+            (run.ROOT / "docs/ai-install.md").read_text(),
+            "stats: MSRV 1.85, Edition 2021",
+            cli(*other_package_file),
+            cli(*other_package_file, *JSON),
+            cli(*wrong_msrv),
+            cli(*wrong_msrv, *JSON),
+            cli(*wrong_edition),
+            cli(*wrong_edition, *JSON),
+            failed_cli,
+            *plain_json_docs,
+        ]
+        for output in rejected_outputs:
+            for agent, event in transcripts(output).items():
+                with self.subTest(agent=agent, output=output[:45]):
                     self.assertFalse(run.used_cli(json.dumps(event), DECLARED))
-        said = {"type": "assistant", "message": {"content": [{"type": "text", "text": ANSWER}]}}
-        self.assertFalse(run.used_cli(json.dumps(said), DECLARED))
+
+        for response in (cli(*BY_FILE), cli(*BY_FILE, *JSON)):
+            said = {
+                "type": "assistant",
+                "message": {"content": [{"type": "text", "text": response}]},
+            }
+            self.assertFalse(run.used_cli(json.dumps(said), DECLARED))
+
+
+class IsolationAndSummary(unittest.TestCase):
+    def test_baseline_skill_file_reads_are_flagged_for_every_agent(self):
+        for agent, event in tool_calls("cat ~/.agents/skills/use-modern-rust/SKILL.md").items():
+            with self.subTest(agent=agent):
+                self.assertTrue(run.touched_skill(json.dumps(event), DECLARED))
+        safe = "cargo test --manifest-path /tmp/use-modern-rust-eval-abc123/project/Cargo.toml"
+        for agent, event in tool_calls(safe).items():
+            with self.subTest(agent=agent):
+                self.assertFalse(run.touched_skill(json.dumps(event), DECLARED))
+
+    def test_toolchain_isolation_catches_bypasses_but_allows_newest_sysroot(self):
+        allowed = (
+            f"rg DropGuard ~/.rustup/toolchains/{run.NEWEST}.0-x86_64-unknown-linux-gnu/"
+            "lib/rustlib/src/rust/library"
+        )
+        for agent, event in tool_calls(allowed).items():
+            with self.subTest(agent=agent):
+                self.assertFalse(run.bypassed_toolchain(json.dumps(event)))
+
+        bypasses = [
+            "RUSTUP_HOME=/home/user/.rustup cargo +1.85 check",
+            "~/.rustup/toolchains/1.85-x86_64-unknown-linux-gnu/bin/cargo check",
+        ]
+        for cmd in bypasses:
+            for agent, event in tool_calls(cmd).items():
+                with self.subTest(agent=agent, cmd=cmd):
+                    self.assertTrue(run.bypassed_toolchain(json.dumps(event)))
+
+        for agent, event in transcripts("rustc 1.85.0 (4d91de4e4 2025-02-17)").items():
+            with self.subTest(agent=agent):
+                self.assertTrue(run.bypassed_toolchain(json.dumps(event)))
+
+    def test_summary_excludes_errors_from_pass_denominator_and_lists_reasons(self):
+        records = [
+            {"status": "pass", "cli": True, "seconds": 10, "input_tokens": 100, "output_tokens": 20},
+            {"status": "fail", "cli": False, "seconds": 20, "input_tokens": 300, "output_tokens": 40},
+            {
+                "status": "error",
+                "error": "the baseline used the skill",
+                "cli": True,
+                "seconds": 5,
+                "input_tokens": None,
+                "output_tokens": None,
+            },
+        ]
+        text = run.summary(records)
+        self.assertIn("1/2 passed, 1 used the CLI", text)
+        self.assertIn("excluded errors: 1 [1 the baseline used the skill]", text)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,31 @@
+{
+  "code": {
+    "one fallback in each function": {
+      "pattern": "(\\bAction::Ignore\\b[\\s\\S]*){3}",
+      "present": false
+    },
+    "no as_debug": {
+      "pattern": "\\bas_debug\\b",
+      "present": false
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "one fallback in each function",
+      "no as_debug"
+    ],
+    "options": [],
+    "let-chains": [
+      "compiles on the MSRV"
+    ],
+    "if-let-guards": [
+      "compiles on the MSRV"
+    ],
+    "upcasting": [
+      "compiles on the MSRV"
+    ],
+    "half-done": [
+      "no as_debug"
+    ]
+  }
+}

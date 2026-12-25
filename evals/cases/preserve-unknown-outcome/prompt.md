@@ -1,0 +1,1 @@
+Clean up find_balance and submit_debit in src/lib.rs: remove the unnecessary clones, stop find_balance from hiding transport failures as missing accounts, and simplify submit_debit while keeping pre-send retries separate from ambiguous post-send disconnects. Keep the public API and add no dependencies or features.

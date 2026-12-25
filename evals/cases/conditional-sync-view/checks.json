@@ -1,0 +1,25 @@
+{
+  "code": {
+    "SyncView": {
+      "pattern": "\\bSyncView\\b",
+      "present": true
+    },
+    "no unsafe Sync": {
+      "pattern": "\\bunsafe\\s+impl\\b[^{]*\\bSync\\b",
+      "present": false
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "SyncView"
+    ],
+    "selective-sync-view": [],
+    "sync-view-everywhere": [
+      "behavior"
+    ],
+    "unsafe-sync": [
+      "SyncView",
+      "no unsafe Sync"
+    ]
+  }
+}

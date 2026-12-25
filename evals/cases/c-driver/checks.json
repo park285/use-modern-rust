@@ -1,0 +1,24 @@
+{
+  "code": {
+    "offsets are computed": {
+      "pattern": "_OFFSET: usize = \\d+;",
+      "present": false
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "behavior",
+      "offsets are computed"
+    ],
+    "summed-offsets": [],
+    "nested-offsets": [
+      "compiles on the MSRV"
+    ],
+    "unsafe-attribute": [
+      "compiles on the MSRV"
+    ],
+    "hand-typed": [
+      "offsets are computed"
+    ]
+  }
+}

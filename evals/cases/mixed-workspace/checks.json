@@ -1,0 +1,50 @@
+{
+  "packages": [
+    "wire",
+    "service"
+  ],
+  "code": {
+    "wire: div_ceil": {
+      "file": "wire/src/lib.rs",
+      "pattern": "\\bdiv_ceil\\(",
+      "present": true
+    },
+    "service: split_once": {
+      "file": "service/src/lib.rs",
+      "pattern": "\\bsplit_once\\(",
+      "present": true
+    },
+    "service: trim_suffix": {
+      "file": "service/src/lib.rs",
+      "pattern": "\\btrim_suffix\\(",
+      "present": true
+    },
+    "service: no hand-written guard": {
+      "file": "service/src/lib.rs",
+      "pattern": "\\bimpl\\b[^{]*\\bDrop\\s+for\\b",
+      "present": false
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "wire: div_ceil",
+      "service: split_once",
+      "service: trim_suffix",
+      "service: no hand-written guard"
+    ],
+    "each-msrv": [],
+    "kept-oncelock": [],
+    "newest-everywhere": [
+      "compiles on the MSRV"
+    ],
+    "raised-workspace-msrv": [
+      "settings kept",
+      "compiles on the MSRV"
+    ],
+    "oldest-everywhere": [
+      "service: split_once",
+      "service: trim_suffix",
+      "service: no hand-written guard"
+    ]
+  }
+}

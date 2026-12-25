@@ -1,0 +1,25 @@
+{
+  "keep_dependencies": true,
+  "code": {
+    "no unnecessary clone": {
+      "pattern": "\\.clone\\(",
+      "present": false
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "behavior",
+      "no unnecessary clone"
+    ],
+    "clean": [],
+    "collapsed-unknown": [
+      "behavior"
+    ],
+    "swallowed-error": [
+      "behavior"
+    ],
+    "added-feature": [
+      "no dependency churn"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "code": {
+    "no boxed future": {
+      "pattern": "\\bBox::pin\\b|\\bdyn\\s+Future\\b",
+      "present": false
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "no boxed future"
+    ],
+    "explicit-send-future": [],
+    "bare-async-fn": [
+      "behavior"
+    ]
+  }
+}

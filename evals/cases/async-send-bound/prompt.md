@@ -1,0 +1,1 @@
+Outbox::deliver in src/lib.rs allocates a boxed future on every call even though Outbox is never used as a dyn Outbox trait object. Remove the heap allocation while keeping generic multi-threaded callers that require Send futures working.

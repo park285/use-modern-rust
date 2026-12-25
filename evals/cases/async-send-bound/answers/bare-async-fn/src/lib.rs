@@ -1,0 +1,28 @@
+use std::sync::Mutex;
+
+pub trait Outbox: Send + Sync {
+    #[allow(async_fn_in_trait)]
+    async fn deliver(&self, recipient: &str, body: &str) -> Result<usize, String>;
+}
+
+#[derive(Default)]
+pub struct MemoryOutbox {
+    sent: Mutex<Vec<(String, String)>>,
+}
+
+impl MemoryOutbox {
+    pub fn take_all(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.sent.lock().expect("sent lock poisoned"))
+    }
+}
+
+impl Outbox for MemoryOutbox {
+    async fn deliver(&self, recipient: &str, body: &str) -> Result<usize, String> {
+        if recipient.is_empty() {
+            return Err("empty recipient".to_owned());
+        }
+        let mut sent = self.sent.lock().expect("sent lock poisoned");
+        sent.push((recipient.to_owned(), body.to_owned()));
+        Ok(sent.len())
+    }
+}

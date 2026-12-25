@@ -1,0 +1,35 @@
+{
+  "keep_dependencies": true,
+  "code": {
+    "keeps no_std": {
+      "pattern": "#!\\[no_std\\]",
+      "present": true
+    },
+    "split_once": {
+      "pattern": "\\bsplit_once\\(",
+      "present": true
+    },
+    "trim_prefix": {
+      "pattern": "\\btrim_prefix\\(",
+      "present": true
+    },
+    "no hand-written guard": {
+      "pattern": "\\bimpl\\b[^{]*\\bDrop\\s+for\\b",
+      "present": false
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "split_once",
+      "trim_prefix",
+      "no hand-written guard"
+    ],
+    "core-modern": [],
+    "used-std": [
+      "compiles on the MSRV"
+    ],
+    "dropped-no-std": [
+      "keeps no_std"
+    ]
+  }
+}

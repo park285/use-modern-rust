@@ -1,0 +1,5 @@
+[package]
+name = "wire_no_std"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"

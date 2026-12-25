@@ -1,0 +1,1 @@
+This crate runs in a no_std firmware image and targets Rust 1.101. Replace the hand-written helpers in src/lib.rs with what core now provides, while keeping no_std support, the public API, and behavior unchanged.

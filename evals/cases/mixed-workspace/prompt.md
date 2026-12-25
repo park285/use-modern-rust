@@ -1,0 +1,1 @@
+Both crates in this workspace carry helpers that the standard library now covers. Replace the hand-written code in wire and service with what the standard library offers each of them. Keep the public APIs and their behavior.

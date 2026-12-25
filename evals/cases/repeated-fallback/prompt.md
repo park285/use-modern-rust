@@ -1,0 +1,1 @@
+Simplify src/lib.rs. parse and resolve repeat Action::Ignore in every branch; each function should name it only once. Also remove the as_debug boilerplate that every Job has to write. Keep the public API and its behavior.

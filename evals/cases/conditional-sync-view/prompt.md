@@ -1,0 +1,1 @@
+Relay in src/lib.rs wraps both receivers in a Mutex so that Relay is Sync, even though one receiver is only ever used through &mut self. Our MSRV is 1.101. Remove the unnecessary lock while keeping the public API and thread-safety guarantees intact.

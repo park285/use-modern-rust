@@ -1,0 +1,1 @@
+Fix Runner in src/lib.rs. When run_with_timeout times out, callers can currently start a second job while the timed-out job is still running, and shutdown returns before in-flight work has finished. Keep the public API.
