@@ -101,6 +101,34 @@ fn a_reader_that_closes_the_pipe_early_is_not_an_error() {
 }
 
 #[test]
+fn capture_bounds_in_traits_wait_for_their_own_release() {
+    for (minor, in_traits) in [(82, false), (86, false), (87, true)] {
+        let (_, output) = run(&format!("list --rust-version 1.{minor} --topic api"));
+        assert!(output.contains("precise_impl_trait_captures (conditional): "));
+        assert_eq!(
+            output.contains("precise_captures_in_traits (conditional): "),
+            in_traits,
+            "{output}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_wrapper_runs_without_a_writable_cache() {
+    let wrapper = concat!(env!("CARGO_MANIFEST_DIR"), "/../run-tool.sh");
+    let output = Command::new("sh")
+        .args([wrapper, "--version"])
+        .env("XDG_CACHE_HOME", "/dev/null")
+        .env("TMPDIR", env!("CARGO_TARGET_TMPDIR"))
+        .output()
+        .expect("run the wrapper");
+    let expected = format!("v{}\n", env!("CARGO_PKG_VERSION"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.stdout, expected.as_bytes(), "{stderr}");
+}
+
+#[test]
 fn explain_prints_the_requirement_and_the_example() {
     let (success, output) = run("explain let_chains drop_guard");
     assert!(success, "{output}");
@@ -109,4 +137,8 @@ fn explain_prints_the_requirement_and_the_example() {
         "{output}"
     );
     assert!(output.contains("DropGuard::dismiss(nums);"), "{output}");
+    assert!(
+        output.ends_with("Source: https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/\n"),
+        "{output}"
+    );
 }

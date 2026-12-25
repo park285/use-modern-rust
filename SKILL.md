@@ -1,6 +1,6 @@
 ---
 name: use-modern-rust
-description: Implement or review Rust code or Cargo manifests with guidelines matched to the target Edition and MSRV.
+description: Gives Rust conventions and the language, library, and Cargo features that a package's Edition and MSRV allow. Use when writing, fixing, refactoring, or reviewing Rust code or Cargo manifests and configuration, or when upgrading a Rust toolchain.
 ---
 
 # Modern Rust
@@ -21,10 +21,17 @@ Print the conventions and the features that the package's versions allow, only f
 
 `sh "<skill-dir>/scripts/run-tool.sh" list --file-path path/to/file.rs --topic async,errors`
 
-Topics: api, types, errors, docs, async, concurrency, unsafe, ffi, performance, macros, panics, logging, cargo, lints, style, tests, arithmetic, collections, control-flow, platform.
+Topics: api, types, errors, docs, async, concurrency, unsafe, ffi, performance, macros, panics, logging, cargo, lints, style, tests, arithmetic, collections, control-flow, platform. Sets that are easy to leave incomplete:
+
+- Public API: `api,types,errors,docs`
+- Tasks, threads, or shared state: `async,concurrency,errors`
+- Foreign or unsafe code: `ffi,unsafe,panics,tests`
+- Hot path: `performance,collections,tests`
+- Refactor or modernization: `style,control-flow,collections`, plus the topics of the code it touches
+- Manifest, profile, or CI: `cargo,lints`
 
 - Without a file, pass `--rust-version 1.81 --edition 2021` as the repository or the user states them. If the tool cannot run, read those sections of [conventions](references/conventions.md).
-- A `conditional` feature needs its stated condition; an `optional` one never justifies churn. Run `explain ID..` when its limits are not obvious.
+- A `conditional` feature needs its stated condition; an `optional` one never justifies churn. Run `explain ID..` before using a feature you have not used before: it gives the limits, the official source, and an example where the syntax is new.
 - The feature list is curated. Check any other recent feature against the MSRV compiler or the official docs.
 
 For an upgrade, a compiler or rustup advisory, or CI build caches, read [toolchain upgrades](references/toolchain-upgrades.md). To update this skill, read [maintenance](references/maintenance.md).

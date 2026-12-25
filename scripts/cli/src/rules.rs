@@ -112,9 +112,39 @@ pub struct Rule {
     edition: u16,
     topics: &'static [Topic],
     recommendation: Recommendation,
+    announced: &'static str,
     pub summary: &'static str,
     pub guidance: &'static str,
     pub example: Option<&'static str>,
+}
+
+/// 규칙 표는 상수이므로 공지 날짜가 없는 릴리스를 쓰면 컴파일되지 않는다.
+const fn announcement_date(minor: u64) -> &'static str {
+    match minor {
+        101 => "2026/12/24",
+        100 => "2026/11/12",
+        99 => "2026/10/01",
+        98 => "2026/08/20",
+        97 => "2026/07/09",
+        96 => "2026/05/28",
+        95 => "2026/04/16",
+        94 => "2026/03/05",
+        93 => "2026/01/22",
+        91 => "2025/10/30",
+        89 => "2025/08/07",
+        88 => "2025/06/26",
+        87 => "2025/05/15",
+        86 => "2025/04/03",
+        85 => "2025/02/20",
+        82 => "2024/10/17",
+        81 => "2024/09/05",
+        80 => "2024/07/25",
+        77 => "2024/03/21",
+        75 => "2023/12/28",
+        74 => "2023/11/16",
+        70 => "2023/06/01",
+        _ => panic!("add the date of the release announcement"),
+    }
 }
 
 const fn rule(
@@ -132,6 +162,7 @@ const fn rule(
         edition: 2015,
         topics,
         recommendation,
+        announced: announcement_date(minor),
         summary,
         guidance,
         example: None,
@@ -178,6 +209,14 @@ impl Rule {
         requirement
     }
 
+    pub fn announcement(&self) -> String {
+        let minor = self.since.minor();
+        format!(
+            "https://blog.rust-lang.org/{}/Rust-1.{minor}.0/",
+            self.announced
+        )
+    }
+
     pub fn strength(&self) -> &'static str {
         match self.recommendation {
             Standard => "",
@@ -218,7 +257,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Split a slice around its first or last matching element with split_once or rsplit_once.",
         "Both return the parts before and after one matching element, without that element, or `None`. They replace `iter().position(..)` followed by manual `[..index]` and `[index + 1..]` slicing. The predicate matches a single element: keep a subslice search for a delimiter such as `b\"\\r\\n\"`, `split` or `splitn` for more than two parts, and `position` when the index itself is needed.",
-    ),
+    )
+    .example(include_str!("examples/slice_split_once.rs")),
     rule(
         "cargo_trim_paths",
         101,
@@ -251,7 +291,8 @@ pub const RULES: &[Rule] = &[
         Optional,
         "Write ! where a value or error is impossible.",
         "`!` is allowed in every type position and `Infallible` is an alias of it, so existing signatures keep their contract. Write `Result<T, !>` or `-> !` in new code, and unwrap an infallible result with `let Ok(value) = result;`. Replacing existing `Infallible` changes only the spelling.",
-    ),
+    )
+    .example(include_str!("examples/never_type.rs")),
     rule(
         "trim_prefix_suffix",
         100,
@@ -301,7 +342,8 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Format integers into a reusable NumBuffer on a measured hot path.",
         "`format_into` writes a primitive integer in decimal into a `core::fmt::NumBuffer` without the dynamic dispatch of general formatting. Keep `format!` and `write!` elsewhere.",
-    ),
+    )
+    .example(include_str!("examples/integer_format_into.rs")),
     rule(
         "algebraic_float_ops",
         98,
@@ -334,7 +376,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Accept impl RangeBounds publicly, and store core::range types when a range must be Copy.",
         "`core::range` types implement `IntoIterator` rather than `Iterator`, so they can be `Copy`. `impl RangeBounds` accepts both the new and the legacy types; range syntax still produces the legacy ones.",
-    ),
+    )
+    .example(include_str!("examples/core_range_types.rs")),
     rule(
         "if_let_guards",
         95,
@@ -350,7 +393,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Use cfg_select! for mutually exclusive compile-time branches.",
         "It takes the first matching arm and can replace repeated `#[cfg]` blocks. Keep the branch order, and an explicit fallback where one is required.",
-    ),
+    )
+    .example(include_str!("examples/cfg_select.rs")),
     rule(
         "slice_array_windows",
         94,
@@ -393,6 +437,15 @@ pub const RULES: &[Rule] = &[
     )
     .edition(2024),
     rule(
+        "precise_captures_in_traits",
+        87,
+        &[Api, Async],
+        Conditional,
+        "Bound impl Trait captures with use<..> in a trait or trait impl method too.",
+        "Every Edition captures all in-scope lifetimes there by default, so use it when callers must not be tied to one of them. List `Self` in the trait definition, and every type and const parameter in scope in both places.",
+    )
+    .example(include_str!("examples/precise_captures_in_traits.rs")),
+    rule(
         "trait_upcasting",
         86,
         &[Api],
@@ -422,8 +475,8 @@ pub const RULES: &[Rule] = &[
         82,
         &[Api, Async],
         Conditional,
-        "Bound impl Trait captures with use<..> when the captured set is part of the contract.",
-        "It works on return-position `impl Trait` in free functions and inherent methods, and in trait definitions from Rust 1.87. Use it when overcapturing a lifetime or compatibility requires a precise set, and list every parameter the language requires, including the implicit `Self` in a trait. Edition 2024 captures every in-scope parameter by default.",
+        "Bound impl Trait captures with use<..> in a free function or inherent method.",
+        "Use it when overcapturing a lifetime or compatibility requires a precise set, and list every type and const parameter in scope; only lifetimes can be left out. Edition 2024 captures every in-scope parameter by default.",
     ),
     rule(
         "raw_borrow_operators",

@@ -13,7 +13,8 @@ Add one only when an official Rust release announces the feature as stable, the 
 
 - Mark a feature that only the running Cargo reads, such as `.cargo/config.toml` or a Cargo diagnostic, with `.toolchain()`. A manifest key stays on the MSRV, because every supported Cargo reads the manifest.
 - Compile new syntax on Editions 2015, 2018, 2021, and 2024. If one rejects it, add `.edition(..)` and an entry in the `edition_gates_match_compiler_probes` test.
-- An example is a file in `src/examples/` that a test runs.
+- Give a rule an example when its syntax or import is too new to be common knowledge. An example is a file in `src/examples/` that a test runs.
+- A feature that reached a second place in a later release is a second rule with its own version. `explain` links the announcement of the rule's release; the build fails until `announcement_date` knows its date.
 
 ## New Rust release
 
@@ -21,7 +22,8 @@ Add one only when an official Rust release announces the feature as stable, the 
 2. Compile a probe with the new and the previous toolchain for each behavior the text will claim.
 3. Add rules, newest first, and upgrade notes. Update `AUDITED_THROUGH` and `AUDIT_DATE`.
 4. Set the same new version in `scripts/VERSION`, `Cargo.toml`, and `Cargo.lock`. The wrapper caches the binary by version, so an edit to `conventions.md` needs this too.
-5. Run `scripts/check-msrv.sh`, then `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` in `scripts/cli`. Set `CARGO_TARGET_DIR` outside the skill. rustfmt skips the rule table when a line is very long, so keep one argument per line by hand.
+5. Update the audited release in `README.md`, and the required toolchain there and in `docs/` when `rust-version` changes.
+6. Run `scripts/check-msrv.sh`, then `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` in `scripts/cli`. Set `CARGO_TARGET_DIR` outside the skill. rustfmt skips the rule table when a line is very long, so keep one argument per line by hand.
 
 ## Reviewed and left out
 

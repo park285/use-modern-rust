@@ -195,6 +195,7 @@ fn explain(out: &mut impl Write, ids: &[String]) -> Result<(), Failure> {
         if let Some(example) = rule.example {
             write!(out, "{example}")?;
         }
+        writeln!(out, "Source: {}", rule.announcement())?;
     }
     Ok(())
 }
@@ -217,8 +218,60 @@ fn info(out: &mut impl Write) -> io::Result<()> {
 mod examples {
     use std::sync::mpsc;
 
+    mod cfg_select;
+    mod core_range_types;
     mod drop_guard;
+    mod integer_format_into;
+    mod never_type;
+    mod precise_captures_in_traits;
+    mod slice_split_once;
     mod sync_view;
+
+    #[test]
+    fn cfg_select_defines_one_item() {
+        assert!(cfg_select::LINE_END.ends_with('\n'));
+    }
+
+    #[test]
+    fn core_range_types_are_copy_and_index_text() {
+        let span = core_range_types::Span {
+            bytes: (1..3).into(),
+        };
+        assert_eq!((span.text("abcd"), span.text("wxyz")), ("bc", "xy"));
+        assert!(core_range_types::is_open_ended(2..));
+        assert!(!core_range_types::is_open_ended(span.bytes));
+    }
+
+    #[test]
+    fn integers_reuse_one_buffer() {
+        let mut line = String::new();
+        integer_format_into::write_ids(&[7, u64::MAX], &mut line);
+        assert_eq!(line, "7\n18446744073709551615\n");
+    }
+
+    #[test]
+    fn an_impossible_error_needs_no_unwrap() {
+        assert_eq!(never_type::raw("x").0, "x");
+    }
+
+    #[test]
+    fn a_trait_method_leaves_the_limit_uncaptured() {
+        use precise_captures_in_traits::Names;
+
+        let names = vec!["ab".to_owned(), "c".to_owned()];
+        let lengths = {
+            let limit = 1;
+            names.lengths(&limit)
+        };
+        assert_eq!(lengths.collect::<Vec<_>>(), [2]);
+    }
+
+    #[test]
+    fn split_once_drops_only_the_first_delimiter() {
+        let expected: (&[u8], &[u8]) = (b"a", b"b=c");
+        assert_eq!(slice_split_once::key_value(b"a=b=c"), Some(expected));
+        assert_eq!(slice_split_once::key_value(b"a"), None);
+    }
 
     #[test]
     fn drop_guard_rolls_back_only_on_failure() {
