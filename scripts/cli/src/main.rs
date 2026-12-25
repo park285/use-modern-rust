@@ -1,4 +1,5 @@
 use std::env;
+use std::io::{self, ErrorKind, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -29,40 +30,53 @@ struct ListOptions {
     topics: Vec<Topic>,
 }
 
-fn main() -> ExitCode {
-    match run() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            eprintln!("modern-rust-guidelines: {message}");
-            ExitCode::FAILURE
-        }
+enum Failure {
+    Request(String),
+    Output(io::Error),
+}
+
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self::Request(message)
     }
 }
 
-fn run() -> Result<(), String> {
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        Self::Output(error)
+    }
+}
+
+fn main() -> ExitCode {
+    let message = match run(&mut io::stdout().lock()) {
+        Ok(()) => return ExitCode::SUCCESS,
+        // `head`처럼 필요한 만큼만 읽고 닫는 쪽은 실패가 아니다.
+        Err(Failure::Output(error)) if error.kind() == ErrorKind::BrokenPipe => {
+            return ExitCode::SUCCESS;
+        }
+        Err(Failure::Output(error)) => format!("cannot write the output: {error}"),
+        Err(Failure::Request(message)) => message,
+    };
+    eprintln!("modern-rust-guidelines: {message}");
+    ExitCode::FAILURE
+}
+
+fn run(out: &mut impl Write) -> Result<(), Failure> {
     let mut arguments = env::args().skip(1);
     let command = arguments.next().ok_or_else(usage)?;
     let arguments: Vec<String> = arguments.collect();
     match command.as_str() {
-        "list" => list(parse_list_options(arguments)?),
-        "explain" => explain(&arguments),
+        "list" => list(out, parse_list_options(arguments)?)?,
+        "explain" => explain(out, &arguments)?,
         "info" | "--version" | "--help" if !arguments.is_empty() => {
-            Err(format!("{command} does not accept arguments"))
+            return Err(format!("{command} does not accept arguments").into());
         }
-        "info" => {
-            info();
-            Ok(())
-        }
-        "--version" => {
-            println!("{VERSION}");
-            Ok(())
-        }
-        "--help" => {
-            println!("{}", usage());
-            Ok(())
-        }
-        _ => Err(format!("unknown command `{command}`\n\n{}", usage())),
+        "info" => info(out)?,
+        "--version" => writeln!(out, "{VERSION}")?,
+        "--help" => writeln!(out, "{}", usage())?,
+        _ => return Err(format!("unknown command `{command}`\n\n{}", usage()).into()),
     }
+    Ok(())
 }
 
 fn usage() -> String {
@@ -113,7 +127,7 @@ fn parse_list_options(arguments: Vec<String>) -> Result<ListOptions, String> {
     Ok(options)
 }
 
-fn list(options: ListOptions) -> Result<(), String> {
+fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
     let mut target = match &options.file_path {
         Some(path) => target::resolve(path)?,
         None => Target::default(),
@@ -122,20 +136,28 @@ fn list(options: ListOptions) -> Result<(), String> {
     target.edition = options.edition.or(target.edition);
     target.check_edition()?;
 
-    println!("{target}");
+    writeln!(out, "{target}")?;
     if options.file_path.is_some_and(|path| !path.exists()) {
-        println!("Note: the path does not exist yet; check that this is the intended package.");
+        writeln!(
+            out,
+            "Note: the path does not exist yet; check that this is the intended package."
+        )?;
     }
     match target.rust_version {
-        None => println!(
+        None => writeln!(
+            out,
             "Note: no declared MSRV, so rules that depend on it are withheld. Pass --rust-version only when the project or user states it."
-        ),
+        )?,
         Some(version) if version < COVERAGE_FLOOR => {
-            println!("Note: the list covers features from Rust {COVERAGE_FLOOR}.");
+            writeln!(
+                out,
+                "Note: the list covers features from Rust {COVERAGE_FLOOR}."
+            )?;
         }
-        Some(version) if version.minor() > AUDITED_THROUGH.minor() => println!(
+        Some(version) if version.minor() > AUDITED_THROUGH.minor() => writeln!(
+            out,
             "Note: the list is audited through Rust {AUDITED_THROUGH}; check newer features in the official docs."
-        ),
+        )?,
         Some(_) => {}
     }
 
@@ -144,47 +166,50 @@ fn list(options: ListOptions) -> Result<(), String> {
         .filter(|rule| rule.matches(&options.topics))
         .partition(|rule| rule.is_available(&target));
     for rule in &available {
-        println!("{}{}: {}", rule.id, rule.strength(), rule.summary);
+        writeln!(out, "{}{}: {}", rule.id, rule.strength(), rule.summary)?;
     }
     if target.rust_version.is_some() && !withheld.is_empty() {
         let withheld: Vec<String> = withheld
             .iter()
             .map(|rule| format!("{} ({})", rule.id, rule.requirement()))
             .collect();
-        println!("Do not use here: {}", withheld.join(", "));
+        writeln!(out, "Do not use here: {}", withheld.join(", "))?;
     }
     for section in rules::conventions(&options.topics) {
-        println!("{section}");
+        writeln!(out, "{section}")?;
     }
     Ok(())
 }
 
-fn explain(ids: &[String]) -> Result<(), String> {
+fn explain(out: &mut impl Write, ids: &[String]) -> Result<(), Failure> {
     for rule in rules::find(ids)? {
-        println!(
+        writeln!(
+            out,
             "{}{} [{}]: {} {}",
             rule.id,
             rule.strength(),
             rule.requirement(),
             rule.summary,
             rule.guidance
-        );
+        )?;
         if let Some(example) = rule.example {
-            print!("{example}");
+            write!(out, "{example}")?;
         }
     }
     Ok(())
 }
 
-fn info() {
-    println!(
+fn info(out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
         "modern-rust-guidelines {VERSION}, build MSRV {}",
         env!("CARGO_PKG_RUST_VERSION")
-    );
-    println!(
+    )?;
+    writeln!(
+        out,
         "{} curated rules from Rust {COVERAGE_FLOOR}, audited through {AUDITED_THROUGH} on {AUDIT_DATE}",
         RULES.len()
-    );
+    )
 }
 
 /// `explain`이 보여 주는 예제를 컴파일하고 실행한다.

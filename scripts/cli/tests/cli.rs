@@ -88,6 +88,19 @@ fn invalid_input_fails_with_a_reason() {
 }
 
 #[test]
+fn a_reader_that_closes_the_pipe_early_is_not_an_error() {
+    let (reader, writer) = std::io::pipe().expect("open a pipe");
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_modern-rust-guidelines"))
+        .args(["list", "--rust-version", "1.81", "--topic", "api"])
+        .stdout(writer)
+        .output()
+        .expect("run the CLI");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && stderr.is_empty(), "{stderr}");
+}
+
+#[test]
 fn explain_prints_the_requirement_and_the_example() {
     let (success, output) = run("explain let_chains drop_guard");
     assert!(success, "{output}");
