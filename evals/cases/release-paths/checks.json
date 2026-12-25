@@ -1,21 +1,17 @@
 {
-  "cargo": {
-    "manifest is valid": [
-      "build",
-      "--offline",
-      "--release"
+  "package": "shipper",
+  "binary_hides_build_path": true,
+  "answers": {
+    "unchanged": [
+      "binary hides the build path"
+    ],
+    "manifest": [],
+    "cargo-config": [],
+    "strip": [
+      "binary hides the build path"
+    ],
+    "fixed-remap": [
+      "binary hides the build path"
     ]
-  },
-  "text": {
-    "trim-paths in the manifest": {
-      "file": "Cargo.toml",
-      "pattern": "trim-paths\\s*=\\s*(\\[?\\s*\"(object|all)\"|true)",
-      "present": true
-    },
-    "no nightly feature": {
-      "file": "Cargo.toml",
-      "pattern": "cargo-features",
-      "present": false
-    }
   }
 }

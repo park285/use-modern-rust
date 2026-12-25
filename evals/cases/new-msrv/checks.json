@@ -1,35 +1,29 @@
 {
-  "cargo": {
-    "behavior": [
-      "test",
-      "--offline"
-    ],
-    "clippy clean": [
-      "clippy",
-      "--offline",
-      "--all-targets",
-      "--",
-      "-D",
-      "warnings",
-      "-D",
-      "clippy::incompatible_msrv"
-    ]
-  },
-  "text": {
+  "code": {
     "SyncView": {
-      "file": "src/lib.rs",
-      "pattern": "SyncView",
+      "pattern": "\\bSyncView\\b",
       "present": true
     },
     "split_once": {
-      "file": "src/lib.rs",
       "pattern": "\\bsplit_once\\(",
       "present": true
     },
     "no hand-written guard": {
-      "file": "src/lib.rs",
-      "pattern": "impl Drop for",
+      "pattern": "\\bimpl\\b[^{]*\\bDrop\\s+for\\b",
       "present": false
     }
+  },
+  "answers": {
+    "unchanged": [
+      "SyncView",
+      "split_once",
+      "no hand-written guard"
+    ],
+    "new-features": [],
+    "only-mentioned": [
+      "SyncView",
+      "split_once",
+      "no hand-written guard"
+    ]
   }
 }

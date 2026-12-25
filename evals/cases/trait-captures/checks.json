@@ -1,20 +1,12 @@
 {
-  "cargo": {
-    "behavior": [
-      "test",
-      "--offline"
+  "answers": {
+    "unchanged": [
+      "behavior"
+    ],
+    "associated-type": [],
+    "outlives-bound": [],
+    "use-in-trait": [
+      "compiles on the MSRV"
     ]
-  },
-  "text": {
-    "no use<..> in the trait before 1.87": {
-      "file": "src/lib.rs",
-      "pattern": "\\buse<",
-      "present": false
-    },
-    "msrv kept": {
-      "file": "Cargo.toml",
-      "pattern": "rust-version = \"1\\.85(\\.0)?\"",
-      "present": true
-    }
   }
 }

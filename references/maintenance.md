@@ -4,7 +4,8 @@
 
 - `scripts/cli/src/rules.rs` holds every rule that depends on a Rust version, and `explain` is the only place for its details. `target.rs` resolves the package; it rarely changes with a release.
 - `conventions.md` holds every rule that does not depend on a version. The CLI embeds it and prints a section when one of the topics in its heading is requested. `toolchain-upgrades.md` holds compiler patches and upgrade notes.
-- The conventions are one set in our own terms: a principle in `SKILL.md` first, then a topic rule only for what the principle does not decide. Fold a new idea into the rule it belongs to instead of appending it.- `scripts/examples` holds the code that `explain` prints, as a crate of its own because it needs the newest audited Rust. The CLI keeps the lowest `rust-version` that builds it, so that installing the skill needs no recent toolchain.
+- The conventions are one set in our own terms: a principle in `SKILL.md` first, then a topic rule only for what the principle does not decide. Fold a new idea into the rule it belongs to instead of appending it.
+- `scripts/examples` holds the code that `explain` prints, as a crate of its own because it needs the newest audited Rust. The CLI keeps the lowest `rust-version` that builds it, so that installing the skill needs no recent toolchain.
 - The CLI depends on `toml` and `serde_json` only. Another dependency needs a reason that outweighs a longer first build, and must build on the same `rust-version`.
 - Keep every rule usable in any Rust project. Repository names, paths, layouts, and gate commands belong in that repository's instructions.
 
@@ -20,7 +21,14 @@ Add one only when an official Rust release announces the feature as stable, the 
 
 ## Evaluating with real agents
 
-`evals/run.py` gives the same task to Claude Code, Codex, or OMP and grades the edited package with Cargo; `--baseline` repeats it without the skill. Each run is a model call on your account. Run it after a change to `SKILL.md`, its description, or the CLI output, and add a case when an agent misused a rule. The agents load the installed skill, so install the change first.
+`evals/run.py` gives the same task to Claude Code, Codex, or OMP; `--baseline` repeats it with only this skill switched off. Each run is a model call on your account. Run it after a change to `SKILL.md`, its description, or the CLI output, and add a case when an agent misused a rule.
+
+- The agents load the installed skill, so install the change first. Keep `evals/` out of that copy, because agents search the skill directory and would find the answers: `git -C ~/.agents/skills/use-modern-rust sparse-checkout set --no-cone '/*' '!/evals/'`.
+- The agent works with the newest audited toolchain as its default. The grader builds a copy of the result at another path, on the MSRV that the case declares, so each of those toolchains must be installed.
+- A run ends as `PASS`, `FAIL` with the reason, or `ERROR` when it says nothing about the skill: a timeout, an agent that stopped, or one that saw the evaluation files. `cli` means that the CLI answered for the package; an agent that only read `SKILL.md` is `no-cli`.
+- One run per case shows whether something broke, not how often. Compare rates with `--runs`.
+- Grade the result, not its wording: prefer a build, a test, or the binary to a text pattern. `checks.json` lists the `answers` of a case with the checks that each must fail: one that passes, `unchanged`, and every mistake the case is about.
+- After a change to `run.py` or a case, run `uv run --no-project python evals/test_run.py`. It grades those answers and calls no agent.
 
 ## New Rust release
 
