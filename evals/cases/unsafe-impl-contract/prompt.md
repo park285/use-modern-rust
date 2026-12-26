@@ -1,0 +1,1 @@
+Audit the thread-safety promises on Slot<T>. Transferring ownership, including dropping the value on a worker, must be possible exactly when the payload allows it. Sharing &Slot<T> must follow the payload’s separate shared-reference guarantee. Keep the transparent tuple API and use safe Rust, without locking or allocation.

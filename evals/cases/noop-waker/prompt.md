@@ -1,0 +1,1 @@
+Remove the hand-written unsafe waker from this no_std crate. Keep both one-poll APIs allocation-free and dependency-free. A manual probe never schedules work; the scheduler supplies its own waker to poll_with and relies on notifications. Keep the declared MSRV.

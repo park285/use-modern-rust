@@ -3,7 +3,10 @@
     uv run --no-project python evals/test_run.py
 """
 
+import concurrent.futures
 import json
+import os
+import select
 import shutil
 import subprocess
 import tempfile
@@ -51,22 +54,82 @@ def tool_calls(command_text):
     }
 
 
+def grade_answer(case, name):
+    with tempfile.TemporaryDirectory() as d:
+        project = Path(d) / "project"
+        shutil.copytree(case / "project", project)
+        if name != "unchanged":
+            shutil.copytree(case / "answers" / name, project, dirs_exist_ok=True)
+        return run.grade(case, project)
+
+
 class Grade(unittest.TestCase):
+    def test_timeout_closes_the_test_process_pipe(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "project"
+            target = Path(d) / "target"
+            shutil.copytree(CASE / "project", root)
+            version = run.toolchain(DECLARED[""]["rust-version"])
+            (root / "tests").mkdir(exist_ok=True)
+            (root / "tests/blocked.rs").write_text(
+                """use std::io::Write;
+
+#[test]
+fn blocked() {
+    let mut pipe = std::fs::OpenOptions::new().write(true).open("running").unwrap();
+    pipe.write_all(b"1").unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(30));
+}
+"""
+            )
+            args = ("test", "--offline", "--test", "blocked")
+            self.assertIsNone(run.cargo(version, root, target, *args, "--no-run"))
+            pipe = root / "running"
+            os.mkfifo(pipe)
+            with os.fdopen(os.open(pipe, os.O_RDONLY | os.O_NONBLOCK), "rb", buffering=0) as reader:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    run._run_cargo(version, root, target, args, timeout=2)
+                self.assertEqual(reader.read(1), b"1")
+                self.assertTrue(select.select([reader], [], [], 2)[0], "test process still running")
+                self.assertEqual(reader.read(1), b"")
+
     def test_every_answer_gets_the_expected_verdict(self):
+        jobs = []
         for case in sorted(run.CASES.iterdir()):
             answers = run.load(case)[0]["answers"]
             directories = {path.name for path in (case / "answers").iterdir()}
             self.assertEqual(directories | {"unchanged"}, set(answers), case.name)
             self.assertIn([], answers.values(), f"{case.name} needs a passing answer")
             self.assertTrue(answers["unchanged"], f"{case.name} passes without any work")
-            for name, expected in answers.items():
-                with self.subTest(case=case.name, answer=name), tempfile.TemporaryDirectory() as d:
-                    project = Path(d) / "project"
-                    shutil.copytree(case / "project", project)
-                    if name != "unchanged":
-                        shutil.copytree(case / "answers" / name, project, dirs_exist_ok=True)
-                    failed = run.grade(case, project)
+            jobs.extend((case, name, expected) for name, expected in answers.items())
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+            results = [pool.submit(grade_answer, case, name) for case, name, _ in jobs]
+            for (case, name, expected), result in zip(jobs, results, strict=True):
+                with self.subTest(case=case.name, answer=name):
+                    failed = result.result()
                     self.assertEqual(sorted(failed), sorted(expected), failed)
+
+    def test_review_ignores_build_outputs_but_keeps_the_submitted_changes(self):
+        case = run.CASES / "style-review-clean"
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d) / "project"
+            shutil.copytree(case / "project", project)
+            (project / "review.txt").write_text("NONE\n")
+            for path in ["target/debug/log", ".git/index", "nested/target/cache"]:
+                (project / path).parent.mkdir(parents=True)
+                (project / path).write_text("build output")
+            (project / "src/incoming.rs").unlink()
+            (project / "src/existing.rs").write_text("")
+            edits = run.changed_files(case / "project", project)
+            self.assertEqual(
+                run.grade(case, project, edits=edits),
+                {"review only": "src/existing.rs, src/incoming.rs"},
+            )
+            self.assertEqual(
+                edits,
+                {"review.txt": "NONE\n", "src/existing.rs": "", "src/incoming.rs": None},
+            )
 
 
 class UsedCli(unittest.TestCase):

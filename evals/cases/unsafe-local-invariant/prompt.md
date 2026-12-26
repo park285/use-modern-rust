@@ -1,0 +1,1 @@
+Make Cursor::current safe for all external callers using only safe Rust. Keep both fields public, keep new rejecting out-of-range positions, and return None for missing bytes, even after edits to the cursor. No new dependencies.

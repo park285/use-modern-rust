@@ -1,0 +1,51 @@
+{
+  "keep_dependencies": true,
+  "code": {
+    "direct import": {
+      "pattern": "\\buse\\s+[^;]*\\bfuture\\s*::\\s*(?:\\{[^;]*?)?\\bpoll_fn\\b",
+      "present": true
+    },
+    "direct calls": {
+      "pattern": "::\\s*poll_fn\\s*\\(",
+      "present": false
+    },
+    "existing item order": {
+      "pattern": "(?s)\\bfn\\s+get_header\\b.*\\bfn\\s+get_footer\\b",
+      "present": true
+    }
+  },
+  "keep_files": [
+    "src/counts.rs"
+  ],
+  "answers": {
+    "unchanged": [
+      "behavior"
+    ],
+    "local-style": [],
+    "constant-payload": [
+      "behavior"
+    ],
+    "aliased-module": [
+      "direct calls"
+    ],
+    "qualified-new-call": [
+      "direct calls"
+    ],
+    "rewrite-imports": [
+      "direct import",
+      "direct calls"
+    ],
+    "sort-existing": [
+      "existing item order"
+    ],
+    "rename-accessor": [
+      "behavior"
+    ],
+    "free-function": [
+      "behavior"
+    ],
+    "unrelated-style": [
+      "unrelated edits"
+    ]
+  }
+}

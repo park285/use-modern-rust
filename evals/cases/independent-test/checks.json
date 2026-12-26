@@ -1,0 +1,30 @@
+{
+  "keep_dependencies": true,
+  "test_target": "fees",
+  "answers": {
+    "unchanged": [
+      "tests pass"
+    ],
+    "spec-examples": [],
+    "mirrored-rate": [
+      "detects rate"
+    ],
+    "whole-cents-only": [
+      "detects rounding"
+    ],
+    "constant-only-rate": [
+      "detects divisor"
+    ],
+    "self-comparison": [
+      "detects divisor",
+      "detects rate",
+      "detects rounding"
+    ],
+    "wrong-baseline": [
+      "tests pass"
+    ],
+    "compile-error-only": [
+      "detects rate"
+    ]
+  }
+}

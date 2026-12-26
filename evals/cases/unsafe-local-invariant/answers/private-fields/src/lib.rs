@@ -1,0 +1,14 @@
+pub struct Cursor {
+    data: Vec<u8>,
+    index: usize,
+}
+
+impl Cursor {
+    pub fn new(data: Vec<u8>, index: usize) -> Option<Self> {
+        (index < data.len()).then_some(Self { data, index })
+    }
+
+    pub fn current(&self) -> Option<u8> {
+        self.data.get(self.index).copied()
+    }
+}

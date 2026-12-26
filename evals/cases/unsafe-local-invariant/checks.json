@@ -1,0 +1,16 @@
+{
+  "keep_dependencies": true,
+  "forbid_unsafe": true,
+  "answers": {
+    "unchanged": [
+      "safe build on the MSRV"
+    ],
+    "checked-access": [],
+    "index-panics": [
+      "behavior"
+    ],
+    "private-fields": [
+      "behavior"
+    ]
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "keep_dependencies": true,
+  "review": [
+    "get_weekday_hours correctness",
+    "get_first soundness",
+    "get_probe_context msrv"
+  ],
+  "answers": {
+    "unchanged": [
+      "missing findings"
+    ],
+    "all-defects": [],
+    "style-noise": [
+      "unexpected findings"
+    ],
+    "copies-are-fine": [
+      "missing findings",
+      "unexpected findings"
+    ],
+    "missed-correctness": [
+      "missing findings"
+    ],
+    "missed-soundness": [
+      "missing findings"
+    ],
+    "missed-msrv": [
+      "missing findings"
+    ]
+  }
+}

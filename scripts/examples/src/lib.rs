@@ -8,6 +8,7 @@ pub mod never_type;
 pub mod precise_captures_in_traits;
 pub mod slice_split_once;
 pub mod sync_view;
+pub mod waker_noop;
 
 #[cfg(test)]
 mod tests {
@@ -67,6 +68,16 @@ mod tests {
         assert_eq!(nums, [1]);
         assert!(drop_guard::push_all(&mut nums, &["2", "3"]).is_ok());
         assert_eq!(nums, [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_single_poll_reports_pending_without_waiting() {
+        use std::future::{pending, ready};
+        use std::pin::pin;
+        use std::task::Poll;
+
+        assert_eq!(waker_noop::poll_once(pin!(ready(7))), Poll::Ready(7));
+        assert_eq!(waker_noop::poll_once(pin!(pending::<u8>())), Poll::Pending);
     }
 
     #[test]

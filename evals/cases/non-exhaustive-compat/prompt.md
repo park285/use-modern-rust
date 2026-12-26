@@ -1,0 +1,1 @@
+Add Options::new(timeout_ms: u32) using the other defaults and Status::is_terminal(&self) -> bool, true only for Complete or Cancelled. We may add settings and statuses in a later major release. This release must be source compatible with existing external callers.

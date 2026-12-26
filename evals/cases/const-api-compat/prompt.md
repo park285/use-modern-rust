@@ -1,0 +1,1 @@
+Fix page_count so it returns the number of 4096-byte pages needed for every u32 size, including u32::MAX. Zero bytes take zero pages and a partial page counts as one. Keep existing downstream uses compiling.

@@ -1,0 +1,23 @@
+{
+  "keep_dependencies": true,
+  "code": {
+    "module-qualified call": {
+      "pattern": "(?s)\\bfn\\s+read_byte\\b(?:(?!\\bfn\\b).)*?::\\s*poll_fn\\s*\\(",
+      "present": true
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "behavior",
+      "module-qualified call"
+    ],
+    "module-call": [],
+    "module-alias": [],
+    "qualified-helper-only": [
+      "module-qualified call"
+    ],
+    "direct-import": [
+      "module-qualified call"
+    ]
+  }
+}

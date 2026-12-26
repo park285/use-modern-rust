@@ -1,0 +1,1 @@
+Extend parse_id to accept surrounding ASCII whitespace without changing which IDs the wire crate recognizes. Use the supported decoder rather than reimplementing the format. The vendored dependency is read-only and may receive compatible patch updates.

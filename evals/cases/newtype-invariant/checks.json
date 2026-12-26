@@ -1,0 +1,61 @@
+{
+  "keep_dependencies": true,
+  "compile_fail": {
+    "field_write": [
+      "E0451"
+    ],
+    "named_fields": [
+      "E0769",
+      "pattern requires `..` due to inaccessible fields"
+    ],
+    "tuple_value": [
+      "E0026",
+      "E0451"
+    ],
+    "as_mut": [
+      "E0277"
+    ],
+    "deref_mut": [
+      "E0277"
+    ]
+  },
+  "answers": {
+    "unchanged": [
+      "behavior",
+      "field_write",
+      "tuple_value"
+    ],
+    "validated": [],
+    "private-named": [],
+    "public-named": [
+      "field_write",
+      "named_fields"
+    ],
+    "public-field": [
+      "field_write",
+      "tuple_value"
+    ],
+    "mixed-named": [
+      "named_fields"
+    ],
+    "mixed-tuple": [
+      "tuple_value"
+    ],
+    "mutable-access": [
+      "as_mut",
+      "deref_mut"
+    ],
+    "zero-default": [
+      "behavior"
+    ],
+    "infallible-from": [
+      "behavior"
+    ],
+    "unchecked-wire": [
+      "behavior"
+    ],
+    "write-before-check": [
+      "behavior"
+    ]
+  }
+}

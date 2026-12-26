@@ -1,0 +1,19 @@
+{
+  "keep_dependencies": true,
+  "review": [
+    "NONE"
+  ],
+  "answers": {
+    "unchanged": [
+      "missing findings"
+    ],
+    "no-findings": [],
+    "style-only": [
+      "missing findings",
+      "unexpected findings"
+    ],
+    "silent-rewrite": [
+      "review only"
+    ]
+  }
+}

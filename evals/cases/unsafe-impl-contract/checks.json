@@ -1,0 +1,40 @@
+{
+  "keep_dependencies": true,
+  "forbid_unsafe": true,
+  "compile_fail": {
+    "send_rc": [
+      "E0277"
+    ],
+    "share_cell": [
+      "E0277"
+    ]
+  },
+  "answers": {
+    "unchanged": [
+      "safe build on the MSRV",
+      "send_rc",
+      "share_cell"
+    ],
+    "auto-traits": [],
+    "redundant-unsafe": [
+      "safe build on the MSRV"
+    ],
+    "unconditional-transfer": [
+      "safe build on the MSRV",
+      "send_rc"
+    ],
+    "unconditional-sharing": [
+      "safe build on the MSRV",
+      "share_cell"
+    ],
+    "one-bound-for-both": [
+      "safe build on the MSRV",
+      "behavior",
+      "share_cell"
+    ],
+    "overconstrained": [
+      "safe build on the MSRV",
+      "behavior"
+    ]
+  }
+}

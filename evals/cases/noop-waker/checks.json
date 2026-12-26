@@ -1,0 +1,28 @@
+{
+  "keep_dependencies": true,
+  "forbid_unsafe": true,
+  "answers": {
+    "unchanged": [
+      "safe build on the MSRV"
+    ],
+    "manual-only": [],
+    "std-prelude": [
+      "consumer"
+    ],
+    "allocated-waker": [
+      "consumer"
+    ],
+    "allocating-scheduler": [
+      "consumer"
+    ],
+    "repoll-scheduled": [
+      "behavior"
+    ],
+    "discard-every-wake": [
+      "behavior"
+    ],
+    "repoll-pending": [
+      "behavior"
+    ]
+  }
+}

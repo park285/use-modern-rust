@@ -122,4 +122,4 @@ The conventions in this skill draw on ideas from:
 - [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html) ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/))
 - [Chromium Unsafe Rust Guidelines](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/rust/unsafe.md) ([BSD-3-Clause](https://chromium.googlesource.com/chromium/src/+/HEAD/LICENSE))
 
-These ideas were selected, rewritten, and combined with our own engineering practices for this skill.
+The [source map](references/sources.md) explains how these ideas were adapted for the skill.

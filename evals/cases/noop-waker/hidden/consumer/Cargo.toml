@@ -1,0 +1,16 @@
+[package]
+name = "core-consumer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+polling = { path = ".." }
+
+[profile.dev]
+panic = "abort"
+
+[workspace]

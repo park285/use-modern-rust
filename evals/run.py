@@ -11,11 +11,13 @@ test_run.py checks the grader without calling an agent.
 import argparse
 import collections
 import concurrent.futures
+import functools
 import itertools
 import json
 import os
 import re
 import shutil
+import signal
 import statistics
 import subprocess
 import tempfile
@@ -74,6 +76,7 @@ def load(case):
     return checks, {name: package_table(project, name) for name in packages}
 
 
+@functools.cache
 def toolchain(version):
     """Return the name of an installed toolchain for a declared version."""
     installed = subprocess.run(
@@ -87,20 +90,84 @@ def toolchain(version):
     return found[1]
 
 
-def cargo(version, package, target, *arguments):
-    """Return why Cargo failed, or None."""
-    result = subprocess.run(
+def _run_cargo(version, package, target, arguments, timeout=60):
+    with subprocess.Popen(
         ["rustup", "run", version, "cargo", *arguments],
         cwd=package,
         env={**os.environ, "CARGO_TARGET_DIR": str(target / version)},
-        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-    )
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+        return subprocess.CompletedProcess(process.args, process.returncode, stdout, stderr)
+
+
+def cargo(version, package, target, *arguments, expect_test_failure=False):
+    """Return why Cargo failed, or None."""
+    result = _run_cargo(version, package, target, arguments)
     if result.returncode == 0:
+        return "tests passed despite the regression" if expect_test_failure else None
+    if expect_test_failure and re.search(
+        r"^test result: FAILED\. \d+ passed; [1-9]\d* failed;", result.stdout, re.MULTILINE
+    ):
         return None
     output = result.stderr + result.stdout
     found = re.search(r"^(?:error.*|.*panicked at.*)$", output, re.MULTILINE)
     return found[0] if found else output.strip()[-300:]
+
+
+def _failed_probes(version, root, target, probes):
+    args = ["check", "--offline", "--keep-going", "--message-format=json"]
+    for name in probes:
+        args.extend(["--test", name])
+    result = _run_cargo(version, root, target, args)
+    errors = {name: set() for name in probes}
+    compiled = set()
+    for event in events(result.stdout):
+        name = event.get("target", {}).get("name")
+        if name not in probes:
+            continue
+        if event["reason"] == "compiler-artifact":
+            compiled.add(name)
+        elif event["reason"] == "compiler-message":
+            message = event["message"]
+            if message["level"] == "error":
+                code = message.get("code")
+                errors[name].add(code["code"] if code else message["message"])
+    failed = {}
+    for name, codes in errors.items():
+        if name in compiled:
+            failed[name] = "unexpectedly compiled"
+        elif not codes:
+            failed[name] = result.stderr.strip()[-300:] or "no compiler diagnostic"
+        elif not codes.issubset(probes[name]):
+            failed[name] = ", ".join(sorted(codes))
+    return failed
+
+
+def grade_tests(case, root, target, version, test, edits):
+    path = f"tests/{test}.rs"
+    if edits.keys() - {path, "Cargo.lock"}:
+        return {"tests only": f"only {path} may change"}
+    args = ("test", "--offline", "--test", test)
+    if error := cargo(version, root, target, *args):
+        return {"tests pass": error}
+    failed = {}
+    for regression in sorted((case / "regressions").glob("*.rs")):
+        shutil.copyfile(regression, root / "src/lib.rs")
+        if error := cargo(version, root, target / regression.stem, *args, expect_test_failure=True):
+            failed[f"detects {regression.stem}"] = error
+    return failed
 
 
 def nesting(code):
@@ -108,7 +175,20 @@ def nesting(code):
     return max(itertools.accumulate(braces), default=0)
 
 
-def grade(case, edited):
+def _grade_review(edits, expected):
+    failed = {}
+    if unrelated := edits.keys() - {"review.txt", "Cargo.lock"}:
+        failed["review only"] = ", ".join(sorted(unrelated))
+    report = edits.get("review.txt") or ""
+    findings = {line.strip() for line in report.splitlines() if line.strip()}
+    if missing := set(expected) - findings:
+        failed["missing findings"] = ", ".join(sorted(missing))
+    if extra := findings.difference(expected):
+        failed["unexpected findings"] = ", ".join(sorted(extra))
+    return failed
+
+
+def grade(case, edited, *, edits=None):
     """Map each failed check to its reason.
 
     Each package is built at another path than the agent used, with the versions
@@ -116,7 +196,18 @@ def grade(case, edited):
     """
     checks, declared = load(case)
     original = case / "project"
+    if edits is None and ("review" in checks or "test_target" in checks):
+        edits = changed_files(original, edited)
+    if "review" in checks:
+        return _grade_review(edits, checks["review"])
     failed = {}
+    unrelated = []
+    for path in checks.get("keep_files", []):
+        candidate = edited / path
+        if not candidate.is_file() or candidate.read_bytes() != (original / path).read_bytes():
+            unrelated.append(path)
+    if unrelated:
+        failed["unrelated edits"] = ", ".join(unrelated)
     with tempfile.TemporaryDirectory(prefix=PREFIX) as directory:
         root = Path(directory).resolve() / "graded"
         target = root.parent / "target"
@@ -152,11 +243,25 @@ def grade(case, edited):
             except (OSError, ValueError) as error:
                 return {"settings kept": f"unreadable workspace manifest: {error}"}
 
-        check("compiles on the MSRV", "build", "--offline")
+        if test := checks.get("test_target"):
+            failed.update(grade_tests(case, root, target, msrv[""], test, edits))
+            return failed
+
+        if checks.get("forbid_unsafe"):
+            check("safe build on the MSRV", "rustc", "--offline", "--lib", "--", "-Funsafe-code")
+        else:
+            check("compiles on the MSRV", "build", "--offline")
         if "compiles on the MSRV" not in failed:
-            if (case / "hidden").exists():
+            compile_only = "safe build on the MSRV" in failed
+            probes = checks.get("compile_fail")
+            if (case / "hidden").exists() and (not compile_only or probes):
                 shutil.copytree(case / "hidden", root, dirs_exist_ok=True)
-                check("behavior", "test", "--offline", "--test", "behavior")
+                command = "check" if compile_only else "test"
+                check("behavior", command, "--offline", "--test", "behavior")
+                if probes:
+                    failed.update(_failed_probes(msrv[""], root, target, probes))
+                if (case / "hidden/consumer/Cargo.toml").is_file():
+                    check("consumer", "build", "--offline", "--manifest-path", "consumer/Cargo.toml")
             if checks.get("binary_hides_build_path"):
                 name = "binary hides the build path"
                 check(name, "build", "--offline", "--release")
@@ -165,6 +270,7 @@ def grade(case, edited):
                     if name not in failed and str(root).encode() in binary.read_bytes():
                         failed[name] = f"it contains {root}"
 
+        @functools.cache
         def code(file):
             path = root / file
             return NOT_CODE.sub(" ", path.read_text()) if path.exists() else ""
@@ -423,15 +529,21 @@ def command(agent, model, baseline, prompt, scratch):
 
 
 def changed_files(before, after):
-    def files(root):
-        return {
-            str(path.relative_to(root)): path.read_text(errors="replace")
-            for path in root.rglob("*")
-            if path.is_file() and not {"target", ".git"} & set(path.relative_to(root).parts)
-        }
+    ignored = {"target", ".git"}
 
-    old, new = files(before), files(after)
-    return {name: new.get(name) for name in sorted(old | new) if old.get(name) != new.get(name)}
+    def files(root):
+        for directory, folders, names in os.walk(root):
+            folders[:] = [name for name in folders if name not in ignored]
+            base = Path(directory)
+            for name in names:
+                path = base / name
+                if name not in ignored and path.is_file():
+                    yield str(path.relative_to(root)), path.read_text(errors="replace")
+
+    old = dict(files(before))
+    changes = {name: text for name, text in files(after) if old.pop(name, None) != text}
+    changes.update(dict.fromkeys(old))
+    return dict(sorted(changes.items()))
 
 
 def run(agent, model, baseline, case, timeout, metadata=None):
@@ -498,9 +610,13 @@ def run(agent, model, baseline, case, timeout, metadata=None):
         elif bypassed_toolchain(result.stdout):
             reason = "the agent bypassed the isolated toolchain"
         else:
-            failed = grade(case, project)
-            status = "fail" if failed else "pass"
-            return {"status": status, "failed": failed, "error": None, **record}
+            try:
+                failed = grade(case, project, edits=edits)
+            except subprocess.TimeoutExpired as error:
+                reason = f"Cargo grading timed out after {error.timeout} s"
+            else:
+                status = "fail" if failed else "pass"
+                return {"status": status, "failed": failed, "error": None, **record}
         return {"status": "error", "reason": reason, "error": reason, "failed": {}, **record}
 
 

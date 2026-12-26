@@ -1,0 +1,15 @@
+{
+  "keep_dependencies": true,
+  "answers": {
+    "unchanged": [
+      "behavior"
+    ],
+    "compatible": [],
+    "closed-literals": [
+      "behavior"
+    ],
+    "closed-matches": [
+      "behavior"
+    ]
+  }
+}

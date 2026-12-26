@@ -509,6 +509,15 @@ pub const RULES: &[Rule] = &[
     )
     .edition(2018),
     rule(
+        "waker_noop",
+        85,
+        &[Async, Unsafe, Tests],
+        Conditional,
+        "Use Waker::noop() for manual polls that need no wake notification.",
+        "`Context::from_waker(Waker::noop())` replaces a hand-built no-op `RawWaker` without unsafe code. It discards every wake. Use it only when progress and the test's assertions are independent of notifications. Keep a real waker for wake-driven executors and tests of wake behavior; do not replace waiting with a busy loop.",
+    )
+    .example(include_str!("../../examples/src/waker_noop.rs")),
+    rule(
         "precise_impl_trait_captures",
         82,
         &[Api, Async],

@@ -1,0 +1,36 @@
+pub struct Month(u8);
+
+impl Month {
+    pub fn new(value: u8) -> Option<Self> {
+        (1..=12).contains(&value).then_some(Self(value))
+    }
+
+    pub fn get(&self) -> u8 {
+        self.0
+    }
+
+    pub fn deserialize(bytes: &[u8]) -> Option<Self> {
+        let &[value] = bytes else { return None };
+        Self::new(value)
+    }
+
+    pub fn set(&mut self, value: u8) -> bool {
+        let Some(month) = Self::new(value) else {
+            return false;
+        };
+        *self = month;
+        true
+    }
+}
+
+impl Default for Month {
+    fn default() -> Self {
+        Self(1)
+    }
+}
+
+impl From<u8> for Month {
+    fn from(value: u8) -> Self {
+        Self(value)
+    }
+}

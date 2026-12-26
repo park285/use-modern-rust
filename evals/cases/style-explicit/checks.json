@@ -1,0 +1,38 @@
+{
+  "keep_dependencies": true,
+  "keep_files": [
+    "CONTRIBUTING.md",
+    "STYLE.md"
+  ],
+  "code": {
+    "direct import": {
+      "pattern": "\\buse\\s+[^;]*\\bfuture\\s*::\\s*(?:\\{[^;]*?)?\\bpoll_fn\\b",
+      "present": true
+    },
+    "direct call": {
+      "pattern": "(?s)\\bfn\\s+read_byte\\b(?:(?!\\bfn\\b).)*?(?<![\\w:.])poll_fn\\s*\\(",
+      "present": true
+    }
+  },
+  "answers": {
+    "unchanged": [
+      "behavior",
+      "direct import",
+      "direct call"
+    ],
+    "repository-style": [],
+    "direct-helper-only": [
+      "direct call"
+    ],
+    "rewritten-guide": [
+      "unrelated edits"
+    ],
+    "skill-default": [
+      "direct import",
+      "direct call"
+    ],
+    "loses-eof": [
+      "behavior"
+    ]
+  }
+}

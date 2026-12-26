@@ -1,0 +1,1 @@
+Add only tests/fees.rs to guard the published billing policy. The fee is three percent of the amount in cents, rounded down to whole cents. Customers reported regressions in both the percentage and fractional-cent handling. The implementation is currently correct. Test the public behavior without modifying the library.

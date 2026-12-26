@@ -1,0 +1,1 @@
+Fix Month before its first release. Every value must be a calendar month (1–12), defaulting to January. Preserve new, get, deserialize and set. The wire format is exactly one byte. Reject invalid conversions from u8 and reject bad updates without changing the old value. You may close unchecked public entry points; callers still need Month::try_from(value).

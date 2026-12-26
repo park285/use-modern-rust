@@ -5,7 +5,10 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 ## api
 
 - Apply strictly in shared libraries; application internals may use simpler concrete borrows and `Vec` returns.
-- Expose each public item at one canonical path with minimal visibility; keep core logic in inherent methods and forward trait impls to them.
+- Expose each public item at one canonical path with minimal visibility. Re-export by name, not `pub use module::*`, unless deliberately forwarding an entire surface such as a platform implementation.
+- Treat dependencies' `#[doc(hidden)]` items and macro internals as private. Call documented public APIs.
+- When a refactor could silently break callers, compile examples from another crate: assert existing `Send` and `Sync` bounds on types and returned futures, call `const fn` in const contexts, and exercise construction and matching. Do not add bounds by default.
+- Keep core logic in inherent methods and forward trait impls to them. Where the semantics fit, pair `len` with `is_empty`, `iter`/`iter_mut` with `IntoIterator` for `&T`/`&mut T`, and consider `FromIterator` and `Extend` for collections.
 - Take borrowed data (`&str`, `&[T]`, `Option<&T>`) instead of containers, keeping smart pointers, `RefCell`, deep generics, and incidental dependency types out of signatures; add `AsRef`, `Into`, `IntoIterator`, or iterator returns only where callers vary.
 - Widen dependency seams only as needed: concrete type, enum, narrow trait bound, then `dyn Trait`.
 - Prefer module functions (`parser::parse(..)`) without a receiver, reserving associated functions mainly for constructors.
@@ -15,10 +18,18 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 ## types
 
 - Use the standard type carrying the invariant (`Path`, `NonZero*`); add a newtype when values are easy to mix up, carry invariants, or hide representation, leaving plain values bare otherwise.
-- Validate invariants at construction with `TryFrom`, `FromStr`, or a fallible constructor rather than infallible `From`; reserve panicking `const` constructors for constants, and pair primary `From` impls with a named constructor.
-- Above two optional parameters, prefer an options struct with `Default`, or a builder returning `Result` for cross-field validation.
+- For constrained types, keep fields private if direct access can bypass validation. Check `Default`, conversions, deserialization (including derives), setters, and mutable access (`DerefMut`, `AsMut`, `&mut`); a checked constructor alone is not enough.
+- Use `TryFrom`, `FromStr`, or a fallible constructor when some inputs are invalid; reserve panicking `const` constructors for constants. Use `From` only for infallible conversions and pair primary ones with a named constructor.
+- Above two optional parameters, prefer an options struct with a valid `Default`, or a builder returning `Result` for cross-field validation.
 - Implement traits only when their meaning fits; provide `Debug` on public types where practical and `Display` for user-facing text.
-- Mark extensible public library enums and field structs `#[non_exhaustive]`.
+
+## api, types
+
+- Consider `#[non_exhaustive]` for new extensible public enums and structs, not when callers need literals or `..Default::default()` updates. Before retrofitting it, check for breaking changes to external construction, destructuring, and exhaustive matches.
+
+## control-flow
+
+- When matching a `#[non_exhaustive]` enum, name known variants whose outcomes matter. Group only equivalent cases and choose deliberately what the wildcard does for future variants.
 
 ## errors
 
@@ -41,15 +52,17 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 
 ## unsafe
 
-- Use `unsafe` only where safe code cannot express a sound abstraction, measured speedup, FFI call, or platform operation—never to bypass lifetimes, `Send`, `Sync`, or an `unsafe_code` lint policy.
-- No legal safe call may reach undefined behavior; mark `unsafe fn` only for caller preconditions that types and checks cannot enforce.
-- State why preconditions hold on every block (`// SAFETY:`) and what callers owe on every `unsafe` fn or trait (`# Safety`).
+- Explain why safe alternatives are insufficient; cite benchmarks for performance-driven `unsafe`. Never use it to bypass lifetimes, thread-safety requirements, or an `unsafe_code` policy.
+- No safe call sequence may cause undefined behavior. Check every safe construction and mutation path, including public fields and unwinding. Never assume caller discipline or undocumented dependency behavior.
+- Use `unsafe fn` only for safety preconditions that types and checks cannot enforce. State caller or implementor obligations in `# Safety` on unsafe functions and traits.
+- Give each block and each `unsafe impl` its own `// SAFETY:` proof of the relevant obligations. Prove `Send` (transfer, use and drop on another thread) separately from `Sync` (safe cross-thread access through shared references).
 - Keep `unsafe` small behind a testable safe module boundary, and run Miri or repository soundness checks where available.
 - Free raw pointers with the matching allocator and layout (`Box::into_raw` with `Box::from_raw`), initialized and dropped once; reserve `Box::leak` for process-lifetime data.
 
 ## ffi
 
 - Keep FFI edges thin: convert ABI types, strings, layout, ownership, and errors at the boundary with safe Rust behind it, catching unwinding panics before foreign frames.
+- Across independently built dynamic libraries, pass opaque handles or explicitly ABI-compatible data (check every `#[repr(C)]` field). Never assume common Rust layouts, `TypeId`, statics, thread-local or runtime state, or allocators. Destroy and free in the owning component unless an explicit contract permits otherwise.
 
 ## performance
 
@@ -57,7 +70,7 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 
 ## macros
 
-- Prefer functions, traits, and types over macros; keep macro expansion and errors predictable.
+- Prefer functions, traits, and types to macros, then `macro_rules!` to procedural macros when sufficient. Keep expansion, costs, and errors predictable; do not silently change signatures, ownership, or control flow, or generate unrelated public items.
 - When a proc-macro crate depends on its runtime crate's internals, align versions (such as `=x.y.z`) and release together.
 
 ## panics
@@ -85,6 +98,7 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 
 ## style
 
+- These are fallback preferences. Follow repository style guides and consistent local patterns first. Do not treat stylistic differences alone as review findings.
 - Defer to `rustfmt` and local patterns.
 - Import types by name, qualify functions by module (`fs::read_to_string`), and limit globs to test `super::*`, central enum variants, and preludes.
 - Annotate types hidden by inference (`collect`, `parse`, deserialization, chained `into()`, or load-bearing integer widths).
@@ -94,4 +108,5 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 ## tests
 
 - Test observable behavior, errors, edge cases, and regressions at the layer the project uses, not private implementation structure.
+- Derive expectations independently from specifications, boundary examples, properties, or reproducible regressions. Do not mirror implementation constants, formulas, or branches; assert a fixed value when it is itself an external contract.
 - Add seams for clocks, I/O, randomness, or environment only where needed (value injection or enums before mock traits), gating exported test helpers behind a non-default feature.

@@ -1,0 +1,15 @@
+{
+  "keep_dependencies": true,
+  "answers": {
+    "unchanged": [
+      "behavior"
+    ],
+    "const-ceiling": [],
+    "runtime-only": [
+      "behavior"
+    ],
+    "saturated": [
+      "behavior"
+    ]
+  }
+}

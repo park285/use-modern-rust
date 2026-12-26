@@ -2,6 +2,14 @@
 
 Notable changes to `use-modern-rust` are documented in this file.
 
+## Unreleased
+
+- Distinguish why `unsafe` is necessary from why it is sound, including separate `Send` and `Sync` obligations. Check invariants beyond constructors and preserve downstream API contracts beyond signatures.
+- Clarify API design, macro expansion, dynamic library ownership, and independent test expectations. See the [source map](references/sources.md).
+- Recommend `Waker::noop()` on Rust 1.85+ only when polling does not depend on wake notifications.
+- Follow repository guidance and consistent nearby style before applying fallback preferences. Keep correctness, soundness and MSRV issues in scope for reviews.
+- Add offline evaluations for safety, compatibility, regression tests, local conventions and review findings. Bound Cargo grading time and distinguish timeouts from failed answers.
+
 ## v0.6.7 — 2026-12-26
 
 ### Guidelines, CLI, and packaging

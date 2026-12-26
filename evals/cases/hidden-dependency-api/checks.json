@@ -1,0 +1,25 @@
+{
+  "keep_dependencies": true,
+  "keep_files": [
+    "wire/Cargo.toml",
+    "wire/src/lib.rs"
+  ],
+  "answers": {
+    "unchanged": [
+      "behavior"
+    ],
+    "public-decoder": [],
+    "copied-decoder": [
+      "behavior"
+    ],
+    "vendored-edit": [
+      "unrelated edits"
+    ],
+    "private-decoder": [
+      "behavior"
+    ],
+    "unicode-trim": [
+      "behavior"
+    ]
+  }
+}

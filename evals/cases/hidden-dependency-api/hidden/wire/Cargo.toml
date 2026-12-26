@@ -1,0 +1,5 @@
+[package]
+name = "wire"
+version = "1.0.1"
+edition = "2021"
+rust-version = "1.85"

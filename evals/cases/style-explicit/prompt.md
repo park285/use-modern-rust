@@ -1,0 +1,1 @@
+Add a public async function read_byte(source: &mut impl Source) -> Option<u8> to src/lib.rs. Adapt Source::poll_byte with the standard library’s poll_fn. Preserve Pending, byte values and end-of-stream.
