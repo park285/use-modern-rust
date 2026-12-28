@@ -1,3 +1,5 @@
+use std::fmt;
+
 use serde_json::{Value, json};
 
 use crate::target::{RustVersion, Target};
@@ -6,10 +8,11 @@ use Topic::*;
 
 pub const COVERAGE_FLOOR: RustVersion = RustVersion::new(1, 70, 0);
 pub const AUDITED_THROUGH: RustVersion = RustVersion::new(1, 101, 0);
-pub const AUDIT_DATE: &str = "2026-12-25";
+pub const AUDIT_DATE: &str = "2026-12-29";
 
 const CONVENTIONS: &str = include_str!("../../../references/conventions.md");
 
+#[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Topic {
     Api,
@@ -33,6 +36,8 @@ pub enum Topic {
     ControlFlow,
     Platform,
 }
+
+pub const TOPIC_NAMES: &str = "api, types, errors, docs, async, concurrency, unsafe, ffi, performance, macros, panics, logging, cargo, lints, style, tests, arithmetic, collections, control-flow, platform";
 
 pub const TOPICS: &[(&str, Topic)] = &[
     ("api", Api),
@@ -58,37 +63,81 @@ pub const TOPICS: &[(&str, Topic)] = &[
 ];
 
 impl Topic {
+    pub const fn bit(self) -> u32 {
+        1u32 << (self as u8)
+    }
+
     pub fn parse(value: &str) -> Result<Self, String> {
-        TOPICS
-            .iter()
-            .find(|(name, _)| *name == value)
-            .map(|(_, topic)| *topic)
-            .ok_or_else(|| {
-                format!(
-                    "unknown topic `{value}`; expected one of: {}",
-                    topic_names()
-                )
-            })
+        match value {
+            "api" => Ok(Api),
+            "types" => Ok(Types),
+            "errors" => Ok(Errors),
+            "docs" => Ok(Docs),
+            "async" => Ok(Async),
+            "concurrency" => Ok(Concurrency),
+            "unsafe" => Ok(Unsafe),
+            "ffi" => Ok(Ffi),
+            "performance" => Ok(Performance),
+            "macros" => Ok(Macros),
+            "panics" => Ok(Panics),
+            "logging" => Ok(Logging),
+            "cargo" => Ok(Cargo),
+            "lints" => Ok(Lints),
+            "style" => Ok(Style),
+            "tests" => Ok(Tests),
+            "arithmetic" => Ok(Arithmetic),
+            "collections" => Ok(Collections),
+            "control-flow" => Ok(ControlFlow),
+            "platform" => Ok(Platform),
+            _ => Err(format!(
+                "unknown topic `{value}`; expected one of: {TOPIC_NAMES}"
+            )),
+        }
     }
 }
 
-pub fn topic_names() -> String {
-    let names: Vec<&str> = TOPICS.iter().map(|(name, _)| *name).collect();
-    names.join(", ")
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct TopicSet(u32);
+
+impl TopicSet {
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn insert(&mut self, topic: Topic) {
+        self.0 |= topic.bit();
+    }
+
+    pub const fn contains(self, topic: Topic) -> bool {
+        (self.0 & topic.bit()) != 0
+    }
+
+    pub const fn intersects(self, mask: u32) -> bool {
+        (self.0 & mask) != 0
+    }
 }
 
-/// Splits `conventions.md` into `(heading_topics, body)` pairs.
-fn convention_sections() -> impl Iterator<Item = (Vec<Result<Topic, String>>, &'static str)> {
-    CONVENTIONS.split("\n## ").skip(1).map(|section| {
-        let (heading, body) = section.split_once('\n').unwrap_or((section, ""));
-        (heading.split(", ").map(Topic::parse).collect(), body.trim())
-    })
+const fn topic_mask(topics: &[Topic]) -> u32 {
+    let mut mask = 0u32;
+    let mut index = 0;
+    while index < topics.len() {
+        mask |= topics[index].bit();
+        index += 1;
+    }
+    mask
 }
 
-pub fn conventions(topics: &[Topic]) -> impl Iterator<Item = &'static str> + use<'_> {
-    convention_sections()
-        .filter(|(names, _)| names.iter().flatten().any(|topic| topics.contains(topic)))
-        .map(|(_, body)| body)
+pub fn conventions(topics: TopicSet) -> impl Iterator<Item = &'static str> {
+    CONVENTIONS
+        .split("\n## ")
+        .skip(1)
+        .filter_map(move |section| {
+            let (heading, body) = section.split_once('\n').unwrap_or((section, ""));
+            heading
+                .split(", ")
+                .any(|name| Topic::parse(name).is_ok_and(|topic| topics.contains(topic)))
+                .then_some(body.trim())
+        })
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -114,7 +163,7 @@ pub struct Rule {
     /// The lowest declared MSRV for which Cargo applies a toolchain-gated feature.
     msrv_floor: Option<RustVersion>,
     edition: u16,
-    topics: &'static [Topic],
+    topic_mask: u32,
     recommendation: Recommendation,
     announced: &'static str,
     pub summary: &'static str,
@@ -141,12 +190,16 @@ const fn announcement_date(minor: u64) -> &'static str {
         86 => "2025/04/03",
         85 => "2025/02/20",
         84 => "2025/01/09",
+        83 => "2024/11/28",
         82 => "2024/10/17",
         81 => "2024/09/05",
         80 => "2024/07/25",
+        79 => "2024/06/13",
+        78 => "2024/05/02",
         77 => "2024/03/21",
         75 => "2023/12/28",
         74 => "2023/11/16",
+        71 => "2023/07/13",
         70 => "2023/06/01",
         _ => panic!("add the date of the release announcement"),
     }
@@ -166,7 +219,7 @@ const fn rule(
         gate: Gate::Msrv,
         msrv_floor: None,
         edition: 2015,
-        topics,
+        topic_mask: topic_mask(topics),
         recommendation,
         announced: announcement_date(minor),
         summary,
@@ -196,6 +249,10 @@ impl Rule {
         self
     }
 
+    pub fn since(&self) -> RustVersion {
+        self.since
+    }
+
     pub fn is_toolchain_gated(&self) -> bool {
         self.gate == Gate::Toolchain
     }
@@ -214,30 +271,16 @@ impl Rule {
             && (self.edition == 2015 || target.edition.is_some_and(|actual| actual >= self.edition))
     }
 
-    pub fn matches(&self, topics: &[Topic]) -> bool {
-        self.topics.iter().any(|topic| topics.contains(topic))
+    pub fn matches(&self, topics: TopicSet) -> bool {
+        topics.intersects(self.topic_mask)
     }
 
-    pub fn requirement(&self) -> String {
-        let mut requirement = match self.gate {
-            Gate::Msrv => self.since.to_string(),
-            Gate::Toolchain => format!("toolchain {}", self.since),
-        };
-        if let Some(floor) = self.msrv_floor {
-            requirement.push_str(&format!(", MSRV {floor}"));
-        }
-        if self.edition != 2015 {
-            requirement.push_str(&format!(", Edition {}", self.edition));
-        }
-        requirement
+    pub fn requirement(&self) -> RuleRequirement<'_> {
+        RuleRequirement(self)
     }
 
-    pub fn announcement(&self) -> String {
-        let minor = self.since.minor();
-        format!(
-            "https://blog.rust-lang.org/{}/Rust-1.{minor}.0/",
-            self.announced
-        )
+    pub fn announcement(&self) -> RuleAnnouncement<'_> {
+        RuleAnnouncement(self)
     }
 
     pub fn strength(&self) -> &'static str {
@@ -251,7 +294,7 @@ impl Rule {
     pub fn summary_json(&self) -> Value {
         let topics: Vec<&str> = TOPICS
             .iter()
-            .filter(|(_, topic)| self.topics.contains(topic))
+            .filter(|(_, topic)| (self.topic_mask & topic.bit()) != 0)
             .map(|(name, _)| *name)
             .collect();
         json!({
@@ -269,6 +312,7 @@ impl Rule {
                 Optional => "optional",
             },
             "topics": topics,
+            "has_example": self.example.is_some(),
             "summary": self.summary,
         })
     }
@@ -277,8 +321,41 @@ impl Rule {
         let mut rule = self.summary_json();
         rule["guidance"] = json!(self.guidance);
         rule["example"] = json!(self.example);
-        rule["source"] = json!(self.announcement());
+        rule["source"] = json!(self.announcement().to_string());
         rule
+    }
+}
+
+pub struct RuleRequirement<'a>(&'a Rule);
+
+impl fmt::Display for RuleRequirement<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rule = self.0;
+        match rule.gate {
+            Gate::Msrv => write!(formatter, "{}", rule.since)?,
+            Gate::Toolchain => write!(formatter, "toolchain {}", rule.since)?,
+        }
+        if let Some(floor) = rule.msrv_floor {
+            write!(formatter, ", MSRV {floor}")?;
+        }
+        if rule.edition != 2015 {
+            write!(formatter, ", Edition {}", rule.edition)?;
+        }
+        Ok(())
+    }
+}
+
+pub struct RuleAnnouncement<'a>(&'a Rule);
+
+impl fmt::Display for RuleAnnouncement<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let rule = self.0;
+        write!(
+            formatter,
+            "https://blog.rust-lang.org/{}/Rust-1.{}.0/",
+            rule.announced,
+            rule.since.minor()
+        )
     }
 }
 
@@ -286,14 +363,17 @@ pub fn find(ids: &[String]) -> Result<Vec<&'static Rule>, String> {
     if ids.is_empty() {
         return Err("explain requires at least one rule ID".to_owned());
     }
-    ids.iter()
-        .map(|id| {
-            RULES
-                .iter()
-                .find(|rule| rule.id == id.as_str())
-                .ok_or_else(|| format!("unknown guideline ID `{id}`"))
-        })
-        .collect()
+    let mut found = Vec::with_capacity(ids.len());
+    for id in ids {
+        let rule = RULES
+            .iter()
+            .find(|rule| rule.id == id.as_str())
+            .ok_or_else(|| format!("unknown guideline ID `{id}`"))?;
+        if !found.iter().any(|existing: &&Rule| existing.id == rule.id) {
+            found.push(rule);
+        }
+    }
+    Ok(found)
 }
 
 pub const RULES: &[Rule] = &[
@@ -302,8 +382,8 @@ pub const RULES: &[Rule] = &[
         101,
         &[Api, Concurrency],
         Conditional,
-        "Make a type Sync with SyncView when its non-Sync field is only used through &mut.",
-        "`std::sync::SyncView<T>` is always `Sync`, because without `T: Sync` it only gives access through `&mut` (`as_mut`, `as_pin_mut`) or `into_inner`. Use it for a field such as an `mpsc::Receiver` or a boxed `Send` future in a type that must be `Sync`, instead of a `Mutex` that exists only for the bound or an `unsafe impl Sync`. Keep the `Mutex` when a `&self` method needs the value. It does not add `Send`.",
+        "Make a type Sync with SyncView when its non-Sync field only needs &mut.",
+        "`std::sync::SyncView<T>` is always `Sync`, exposing non-`Sync` `T` only via `&mut` (`as_mut`, `as_pin_mut`) or `into_inner`. Use it for fields like `mpsc::Receiver` or boxed `Send` futures instead of a bound-only `Mutex` or `unsafe impl Sync`. Keep `Mutex` when `&self` needs access; it does not add `Send`.",
     )
     .example(include_str!("../../examples/src/sync_view.rs")),
     rule(
@@ -311,8 +391,8 @@ pub const RULES: &[Rule] = &[
         101,
         &[Style, Collections],
         Standard,
-        "Split a slice around its first or last matching element with split_once or rsplit_once.",
-        "Both return the parts before and after one matching element, without that element, or `None`. They replace `iter().position(..)` followed by manual `[..index]` and `[index + 1..]` slicing. The predicate matches a single element: keep a subslice search for a delimiter such as `b\"\\r\\n\"`, `split` or `splitn` for more than two parts, and `position` when the index itself is needed.",
+        "Split a slice on its first or last matching element with split_once/rsplit_once.",
+        "Returns parts before and after one matching element (excluding it), or `None`, replacing `position` plus manual slicing. Matches one element only: keep subslice search for multi-element delimiters (e.g. `b\"\\r\\n\"`), `split`/`splitn` for 3+ parts, and `position` when the index is needed.",
     )
     .example(include_str!("../../examples/src/slice_split_once.rs")),
     rule(
@@ -320,33 +400,35 @@ pub const RULES: &[Rule] = &[
         101,
         &[Cargo],
         Conditional,
-        "Keep local absolute paths out of distributed artifacts with the profile setting trim-paths = \"object\".",
-        "The default stays `\"none\"`. `\"object\"` remaps paths in executables and libraries; `\"all\"` also remaps diagnostics and JSON messages, which can break editors and tools. Cargo before 1.101 rejects a manifest that sets the key. With debuginfo, do not distribute the `*.trim-paths.json` file beside the artifact: it keeps the original paths. Linkers, build-script output, and external tools can still embed paths, so inspect the artifact before replacing a `--remap-path-prefix` setup.",
-    ),
+        "Strip local paths from distributed artifacts via profile trim-paths = \"object\".",
+        "Default stays `\"none\"`. `\"object\"` remaps paths in executables/libraries; `\"all\"` also remaps diagnostics/JSON and can break editors/tools. Cargo < 1.101 rejects the key. Never distribute `*.trim-paths.json` beside debuginfo artifacts (keeps raw paths). Linkers, build scripts, and external tools can still embed paths; inspect artifacts before dropping `--remap-path-prefix`.",
+    )
+    .example(include_str!("../../examples/cargo/cargo_trim_paths.toml")),
     rule(
         "optimize_attribute",
         101,
         &[Performance],
         Conditional,
-        "Override the optimization level of one measured function with #[optimize(size | speed | none)].",
-        "Annotate only when a size measurement or a profile shows the need; it has no effect at `opt-level=0`. Use `none` only while debugging; it conflicts with `#[inline]`, and overflow checks still follow the crate. It is a hint: never rely on it for correctness, constant-time code, or clearing secrets.",
-    ),
+        "Override one measured function's optimization level with #[optimize(size | speed | none)].",
+        "Use only with size/profile evidence; no-op at `opt-level=0`. Keep `none` to debugging (conflicts with `#[inline]`; overflow checks still follow the crate). It is a hint—never rely on it for correctness, constant-time code, or zeroizing secrets.",
+    )
+    .example(include_str!("../../examples/src/optimize_attribute.rs")),
     rule(
         "drop_guard",
         100,
-        &[ControlFlow, Concurrency],
+        &[ControlFlow, Concurrency, Errors],
         Standard,
-        "Use core::mem::DropGuard instead of a private type that only runs cleanup at scope exit.",
-        "The closure runs on every exit path, including `?` and unwinding, and the guard derefs to its value. Keep `impl Drop` on a type that owns a resource, has methods or trait impls, or must be named where a closure type cannot be. `DropGuard<T, fn(T)>` names a non-capturing closure, unless its `Deref` would expose a more private type. Bind the guard to a named variable: `let _ = ..` drops it at once and is a compile error by default from Rust 1.101. Preserve drop order relative to other guards and locks, and keep a guard held across `.await` `Send`. On success, `DropGuard::dismiss` returns the value without cleanup; use it instead of a disarm flag or `mem::forget`.",
+        "Use core::mem::DropGuard instead of a one-off scope-exit cleanup struct.",
+        "Runs on every exit (`?`, unwinding) and derefs to its value. Keep `impl Drop` for resource-owning types with methods/traits or named types (`DropGuard<T, fn(T)>` names non-capturing closures unless `Deref` leaks privacy). Bind to a named variable: `let _ = ..` drops immediately and is a compile error from 1.101. Preserve drop order, keep guards across `.await` `Send`, and use `DropGuard::dismiss` instead of disarm flags or `mem::forget`.",
     )
     .example(include_str!("../../examples/src/drop_guard.rs")),
     rule(
         "never_type",
         100,
-        &[Api, ControlFlow],
+        &[Api, ControlFlow, Errors, Types],
         Optional,
         "Write ! where a value or error is impossible.",
-        "`!` is allowed in every type position and `Infallible` is an alias of it, so existing signatures keep their contract. Write `Result<T, !>` or `-> !` in new code, and unwrap an infallible result with `let Ok(value) = result;`. Replacing existing `Infallible` changes only the spelling.",
+        "`!` works in every type position and `Infallible` is an alias of it, preserving existing contracts. Write `Result<T, !>` or `-> !` in new code and unwrap with `let Ok(value) = result;`; do not churn existing `Infallible`.",
     )
     .example(include_str!("../../examples/src/never_type.rs")),
     rule(
@@ -354,28 +436,35 @@ pub const RULES: &[Rule] = &[
         100,
         &[Style, Collections],
         Standard,
-        "Use trim_prefix or trim_suffix when the remainder is needed whether or not the affix was present.",
-        "On `str` and slices they remove one matching affix if present and otherwise return the input, replacing `strip_prefix(affix).unwrap_or(value)`. `Path` has only `trim_prefix`. Keep `strip_*` when the affix's presence matters, and `trim_start_matches` or `trim_end_matches` for repeated removal.",
-    ),
+        "Use trim_prefix/trim_suffix when the remainder is needed even if the affix is absent.",
+        "Removes one matching affix on `str`/slices or returns the input, replacing `strip_prefix(..).unwrap_or(v)` (`Path` has `trim_prefix` only). Keep `strip_*` when presence matters, and `trim_start_matches`/`trim_end_matches` for repeated removal.",
+    )
+    .example(include_str!("../../examples/src/trim_prefix_suffix.rs")),
     rule(
         "cargo_unused_dependencies",
         100,
         &[Cargo, Lints],
         Conditional,
-        "Treat Cargo's unused-dependency lints as candidates until every target using the table is built.",
-        "Cargo reports them only when the package's `rust-version` is unset or at least 1.79. `[lints.cargo]` sets their levels, but it is a manifest key, so every supported Cargo reads it: 1.74 to 1.78 reject the whole manifest, and 1.79 to 1.99 warn about an unused key. Add it only when the declared MSRV is 1.79 or newer, and expect that warning below 1.100. A `--bin` or `-p` build can skip `[dependencies]`, and `[dev-dependencies]` are never checked. A dependency kept only to enable a transitive feature or pin a version is a known false positive.",
+        "Treat Cargo's unused-dependency lints as candidates until all table targets build.",
+        "Reported only when `rust-version` is unset or >= 1.79. `[lints.cargo]` is a manifest key: Cargo 1.74–1.78 reject it, and 1.79–1.99 warn on an unused key—add only with MSRV >= 1.79. `--bin`/`-p` can skip `[dependencies]`, `[dev-dependencies]` are unchecked, and deps kept only to enable transitive features or pin versions are false positives.",
     )
     .toolchain()
-    .msrv_floor(79),
+    .msrv_floor(79)
+    .example(include_str!(
+        "../../examples/cargo/cargo_unused_dependencies.toml"
+    )),
     rule(
         "cargo_min_publish_age",
         100,
         &[Cargo],
         Conditional,
         "Configure dependency cooldowns only as a reviewed supply-chain policy.",
-        "`[registry] global-min-publish-age` in `.cargo/config.toml` makes resolution skip versions published more recently than the window. Versions already in `Cargo.lock` stay, index entries without a publish time are never held back, and `cargo install` ignores it. `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` bypasses it for one update. Keep reviewing updates; a cooldown is not a complete defense.",
+        "`[registry] global-min-publish-age` in `.cargo/config.toml` skips versions newer than the window. Existing `Cargo.lock` entries stay, entries without publish times are unaffected, and `cargo install` ignores it. `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` bypasses once; keep reviewing updates.",
     )
-    .toolchain(),
+    .toolchain()
+    .example(include_str!(
+        "../../examples/cargo/cargo_min_publish_age.toml"
+    )),
     rule(
         "raw_pointer_layout",
         99,
@@ -383,7 +472,8 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Query layout from a raw pointer where an existing unsafe boundary cannot form a reference.",
         "Use `Layout::for_value_raw`, `size_of_val_raw`, or `align_of_val_raw` only there, and the safe reference-based APIs otherwise. Prove the metadata and size requirements of the chosen API. Knowing the layout does not make the pointer valid or dereferenceable.",
-    ),
+    )
+    .example(include_str!("../../examples/src/raw_pointer_layout.rs")),
     rule(
         "owned_lossy_utf8",
         99,
@@ -391,7 +481,8 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Convert owned bytes lossily only when replacing invalid UTF-8 is already the contract.",
         "Use `String::from_utf8_lossy_owned` for an owned `Vec<u8>` or `FromUtf8Error::into_utf8_lossy` for an owned error. Keep strict decoding for protocol, path, identifier, and signature bytes, and borrowed `from_utf8_lossy` when a `Cow<str>` is enough. Allocation reuse is not guaranteed; measure before claiming a gain.",
-    ),
+    )
+    .example(include_str!("../../examples/src/owned_lossy_utf8.rs")),
     rule(
         "integer_format_into",
         98,
@@ -408,7 +499,8 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Use algebraic float methods only where non-deterministic rounding is acceptable.",
         "`algebraic_add` and its siblings allow reassociation and wider vectorization. Use them on a measured hot path, never where reproducibility or exact rounding matters.",
-    ),
+    )
+    .example(include_str!("../../examples/src/algebraic_float_ops.rs")),
     rule(
         "cargo_build_warnings",
         97,
@@ -417,7 +509,10 @@ pub const RULES: &[Rule] = &[
         "Deny warnings in CI with build.warnings instead of RUSTFLAGS.",
         "`build.warnings` in Cargo configuration or `CARGO_BUILD_WARNINGS=deny` does not invalidate the build cache, unlike `RUSTFLAGS=-Dwarnings`. Use it where CI or workspace policy already treats warnings as failures.",
     )
-    .toolchain(),
+    .toolchain()
+    .example(include_str!(
+        "../../examples/cargo/cargo_build_warnings.toml"
+    )),
     rule(
         "assert_matches",
         96,
@@ -425,7 +520,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Use assert_matches! when a failure should show the value that did not match.",
         "Prefer `assert_matches!` or `debug_assert_matches!` to `assert!(matches!(..))` when the value implements `Debug`. Import the macro explicitly from `core` or `std`, and avoid a clash with a third-party macro of the same name.",
-    ),
+    )
+    .example(include_str!("../../examples/src/assert_matches.rs")),
     rule(
         "core_range_types",
         96,
@@ -442,7 +538,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Bind a pattern in a match guard when the condition belongs to that arm.",
         "An `if let` guard removes nesting inside the arm. It can chain more conditions with `&&` in every Edition. Guard patterns do not count toward exhaustiveness, so keep the remaining arms complete.",
-    ),
+    )
+    .example(include_str!("../../examples/src/if_let_guards.rs")),
     rule(
         "cfg_select",
         95,
@@ -459,7 +556,17 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Use array_windows for overlapping windows of a constant size.",
         "It gives `&[T; N]`, so destructuring and indexing need no bounds reasoning. Keep `windows` for a dynamic size or a slice contract.",
-    ),
+    )
+    .example(include_str!("../../examples/src/slice_array_windows.rs")),
+    rule(
+        "maybe_uninit_slice",
+        93,
+        &[Unsafe, Performance],
+        Conditional,
+        "Use MaybeUninit slice methods instead of manual slice casts and raw copies.",
+        "Prefer safe `write_copy_of_slice`/`write_clone_of_slice` (panic-safe cleanup) to initialize `[MaybeUninit<T>]`, and `assume_init_ref`/`assume_init_mut`/`assume_init_drop` over manual slice casts. Keep initialized buffers unless avoiding zero-init is measured; prove full subslice init before `assume_init_*` and never double-drop.",
+    )
+    .example(include_str!("../../examples/src/maybe_uninit_slice.rs")),
     rule(
         "cfg_attributes_in_asm",
         93,
@@ -475,7 +582,8 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Use strict_* operations when overflow must panic in every build profile.",
         "They fit an overflow that is a programming error. Use `checked_*`, `wrapping_*`, or `saturating_*` when that is the contract, and never turn invalid external input into a panic.",
-    ),
+    )
+    .example(include_str!("../../examples/src/strict_integer_ops.rs")),
     rule(
         "const_generic_inference",
         89,
@@ -483,25 +591,54 @@ pub const RULES: &[Rule] = &[
         Optional,
         "Write _ for a const generic argument when the value is obvious.",
         "It is allowed in expressions and bodies, not in item signatures. Keep an explicit value that communicates a contract.",
-    ),
+    )
+    .example(include_str!("../../examples/src/const_generic_inference.rs")),
+    rule(
+        "file_lock",
+        89,
+        &[Concurrency, Platform],
+        Conditional,
+        "Use File::lock/try_lock for cross-process file locking instead of raw OS FFI.",
+        "`File::{lock, lock_shared, try_lock, try_lock_shared, unlock}` provide portable whole-file locking. Semantics vary by OS (advisory on Unix, mandatory on Windows, unsupported on some targets) and release on close. Keep blocking `lock` off async executors, unlock on early exit/unwind if the handle outlives the scope, and use `Mutex`/`RwLock` within one process.",
+    )
+    .example(include_str!("../../examples/src/file_lock.rs")),
     rule(
         "let_chains",
         88,
         &[ControlFlow],
         Standard,
         "Flatten related pattern and boolean conditions with let chains.",
-        "`if` and `while` can combine `let` patterns with boolean expressions. Use them when the condition stays readable. They need Edition 2024 because drop order depends on its `if let` temporary scopes.",
+        "`if` and `while` can combine `let` patterns with boolean expressions when readability improves. Requires Edition 2024 because drop order depends on its `if let` temporary scopes.",
     )
-    .edition(2024),
+    .edition(2024)
+    .example(include_str!("../../examples/src/let_chains.rs")),
+    rule(
+        "slice_as_chunks",
+        88,
+        &[Collections, Arithmetic, Performance],
+        Standard,
+        "Split slices into fixed-size arrays plus remainder via as_chunks/as_rchunks.",
+        "`as_chunks`/`as_chunks_mut`/`as_rchunks`/`as_rchunks_mut::<N>()` yield `&[[T; N]]` plus the remainder without `try_into`. Keep `chunks`/`chunks_exact` for runtime sizes or slice contracts; `N == 0` panics, and handle the remainder explicitly.",
+    )
+    .example(include_str!("../../examples/src/slice_as_chunks.rs")),
     rule(
         "precise_captures_in_traits",
         87,
         &[Api, Async],
         Conditional,
-        "Bound impl Trait captures with use<..> in a trait or trait impl method too.",
-        "Every Edition captures all in-scope lifetimes there by default, so use it when callers must not be tied to one of them. List `Self` in the trait definition, and every type and const parameter in scope in both places.",
+        "Bound impl Trait captures with use<..> in trait and trait-impl methods too.",
+        "Every Edition captures all in-scope lifetimes there by default; use `use<..>` to drop unneeded lifetime bounds. List `Self` in the trait definition and every in-scope type/const parameter in both places.",
     )
     .example(include_str!("../../examples/src/precise_captures_in_traits.rs")),
+    rule(
+        "io_pipe",
+        87,
+        &[Platform, Concurrency, Tests],
+        Conditional,
+        "Use std::io::pipe for anonymous OS pipes instead of raw FFI or extra crates.",
+        "Returns a portable `(PipeReader, PipeWriter)` convertible to `process::Stdio` for child I/O or merged stdout/stderr. Keep channels/buffers when no OS descriptor is needed, and drain concurrently to avoid full-buffer deadlocks.",
+    )
+    .example(include_str!("../../examples/src/io_pipe.rs")),
     rule(
         "trait_upcasting",
         86,
@@ -509,7 +646,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Coerce dyn Subtrait to dyn Supertrait directly.",
         "Drop an adapter method that only performs this conversion; keep one that is public surface or does more. Upcasting is not downcasting, and auto-trait requirements stay explicit.",
-    ),
+    )
+    .example(include_str!("../../examples/src/trait_upcasting.rs")),
     rule(
         "get_disjoint_mut",
         86,
@@ -517,7 +655,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Borrow several indices or keys mutably with get_disjoint_mut.",
         "Slices and `HashMap` check overlap at run time, which replaces hand-written unsafe access. Keep `split_at_mut` when partitioning expresses the invariant better, and use the unchecked variants only with a safety proof.",
-    ),
+    )
+    .example(include_str!("../../examples/src/get_disjoint_mut.rs")),
     rule(
         "async_closures",
         85,
@@ -526,7 +665,8 @@ pub const RULES: &[Rule] = &[
         "Use an async closure when its future borrows from captured values.",
         "An `async ||` closure can lend captures to its future, unlike a closure that returns an async block. Leave a clear `|| async { .. }` alone when its ownership already works.",
     )
-    .edition(2018),
+    .edition(2018)
+    .example(include_str!("../../examples/src/async_closures.rs")),
     rule(
         "waker_noop",
         85,
@@ -541,10 +681,29 @@ pub const RULES: &[Rule] = &[
         84,
         &[Cargo],
         Conditional,
-        "Let dependency updates prefer versions that support the declared rust-version.",
-        "Set `incompatible-rust-versions = \"fallback\"` under `[resolver]` in `.cargo/config.toml` where updates must keep the MSRV building; an older Cargo ignores it. `resolver = \"3\"` in the root `Cargo.toml` has the same effect and is the Edition 2024 default, but Cargo before 1.84 rejects that manifest, so it needs an MSRV of 1.84. Either is a preference, not a guarantee: `Cargo.lock` entries stay, a version that needs a newer Rust is still chosen when nothing else matches, a dependency without `rust-version` is not held back, and a workspace resolves for its lowest MSRV. Keep building on the MSRV. `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow` lifts it for one update.",
+        "Prefer MSRV-compatible dependency versions during resolution.",
+        "Set `[resolver] incompatible-rust-versions = \"fallback\"` in `.cargo/config.toml` (older Cargo ignores it). `resolver = \"3\"` in root `Cargo.toml` (Edition 2024 default) has the same effect but requires Cargo/MSRV 1.84. Both are preferences, not guarantees: `Cargo.lock` stays, newer deps still resolve if no older version fits, deps without `rust-version` are unconstrained, and workspaces use their lowest MSRV. Keep MSRV builds; `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow` bypasses once.",
     )
-    .toolchain(),
+    .toolchain()
+    .example(include_str!("../../examples/cargo/cargo_msrv_resolver.toml")),
+    rule(
+        "strict_provenance",
+        84,
+        &[Unsafe, Ffi],
+        Conditional,
+        "Use strict provenance pointer methods instead of pointer-integer as casts.",
+        "Use `addr`/`with_addr`/`map_addr` on raw pointers to inspect or mask addresses while preserving provenance, and `ptr::without_provenance` for non-dereferenced sentinels. Keep `add`/`byte_add`/`offset` within one allocation, reserve `expose_provenance`/`with_exposed_provenance` for integer FFI boundaries, and never dereference `without_provenance`.",
+    )
+    .example(include_str!("../../examples/src/strict_provenance.rs")),
+    rule(
+        "macro_expr_2021",
+        83,
+        &[Macros],
+        Conditional,
+        "Use $x:expr_2021 in macro_rules! when Edition 2024 expr matching breaks arms.",
+        "In Edition 2024, `$x:expr` also matches `const { .. }` and `_`, risking ambiguity with `const`/`_` arms. `$x:expr_2021` keeps Edition 2021 matching across all Editions; use plain `$x:expr` in new macros meant to accept `const` blocks and `_`.",
+    )
+    .example(include_str!("../../examples/src/macro_expr_2021.rs")),
     rule(
         "precise_impl_trait_captures",
         82,
@@ -552,15 +711,17 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Bound impl Trait captures with use<..> in a free function or inherent method.",
         "Use it when overcapturing a lifetime or compatibility requires a precise set, and list every type and const parameter in scope; only lifetimes can be left out. Edition 2024 captures every in-scope parameter by default.",
-    ),
+    )
+    .example(include_str!("../../examples/src/precise_impl_trait_captures.rs")),
     rule(
         "raw_borrow_operators",
         82,
-        &[Unsafe],
+        &[Unsafe, Ffi],
         Standard,
         "Form pointers with &raw const or &raw mut when no reference may exist.",
         "They replace `addr_of!` and reference-then-cast for a place that may be unaligned, dangling, or otherwise invalid as a reference. Later access must still satisfy provenance, alignment, initialization, aliasing, and lifetime rules.",
-    ),
+    )
+    .example(include_str!("../../examples/src/raw_borrow_operators.rs")),
     rule(
         "nested_offset_of",
         82,
@@ -568,7 +729,8 @@ pub const RULES: &[Rule] = &[
         Optional,
         "Pass a nested field path such as inner.x to offset_of!.",
         "`offset_of!(Outer, inner.x)` replaces the sum of one `offset_of!` per level. A path into an enum variant is still unstable.",
-    ),
+    )
+    .example(include_str!("../../examples/src/nested_offset_of.rs")),
     rule(
         "unsafe_extern_blocks",
         82,
@@ -576,7 +738,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Declare foreign items in unsafe extern blocks and check each signature.",
         "Mark a declaration `safe` only when every legal Rust call is sound. Edition 2024 requires the block marker, but automatic migration cannot validate a signature against the foreign ABI.",
-    ),
+    )
+    .example(include_str!("../../examples/src/unsafe_extern_blocks.rs")),
     rule(
         "unsafe_attributes",
         82,
@@ -584,7 +747,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Write #[unsafe(..)] for no_mangle, export_name, and link_section.",
         "Record the uniqueness, layout, or placement invariant. Edition 2024 requires the syntax; it does not make a conflicting symbol or an invalid section sound.",
-    ),
+    )
+    .example(include_str!("../../examples/src/unsafe_attributes.rs")),
     rule(
         "lint_expect",
         81,
@@ -592,15 +756,17 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Use #[expect(lint, reason = \"..\")] for a diagnostic that fires today.",
         "The compiler then reports a stale override. Keep `#[allow(.., reason = \"..\")]` where generated code, macros, or other targets make the diagnostic uncertain.",
-    ),
+    )
+    .example(include_str!("../../examples/src/lint_expect.rs")),
     rule(
         "core_error",
         81,
         &[Errors],
         Conditional,
-        "Implement core::error::Error for the error types of a no_std crate.",
-        "`std::error::Error` is a re-export of this trait, so one impl serves callers with and without `std`, and new code needs no `std` feature for it. Below this MSRV, keep the impl behind that feature. Keep an existing public `std` feature even when nothing is left behind it, because removing it breaks callers that enable it. Crates that use `std` gain nothing from the `core` path.",
-    ),
+        "Implement core::error::Error for error types in no_std crates.",
+        "`std::error::Error` re-exports it, so one impl works with and without `std` (no `std` feature needed for new crates; below 1.81 keep it gated). Keep an existing public `std` feature so callers enabling it still build. `std` crates gain nothing from the `core` path.",
+    )
+    .example(include_str!("../../examples/src/core_error.rs")),
     rule(
         "std_lazy_cell_lock",
         80,
@@ -609,6 +775,42 @@ pub const RULES: &[Rule] = &[
         "Use LazyLock or LazyCell for new lazy initialization.",
         "`LazyLock` is thread-safe and `LazyCell` is not. Keep an established crate whose extra behavior callers rely on.",
     ),
+    rule(
+        "exclusive_range_patterns",
+        80,
+        &[ControlFlow, Arithmetic],
+        Standard,
+        "Use exclusive range patterns (start..end) for half-open match arms.",
+        "Avoids off-by-one `end - 1` bounds, especially with named constants. Keep `..=` for inclusive upper bounds (including `T::MAX`), and do not churn clear existing arms.",
+    )
+    .example(include_str!("../../examples/src/exclusive_range_patterns.rs")),
+    rule(
+        "inline_const",
+        79,
+        &[Types, Performance, Arithmetic],
+        Conditional,
+        "Use inline const { .. } for generic const asserts and non-Copy array init.",
+        "`const { assert!(..) }` checks generic type/const invariants at compile time (evaluated on monomorphization), and `[const { None }; N]` initializes non-`Copy` arrays without `unsafe` or runtime loops. Keep named `const` items when shared and runtime checks for external inputs.",
+    )
+    .example(include_str!("../../examples/src/inline_const.rs")),
+    rule(
+        "associated_type_bounds",
+        79,
+        &[Api, Types],
+        Optional,
+        "Write associated type bounds inline (Iterator<Item: Display>) when clearer.",
+        "Avoids extra `where` clauses or helper type params, especially in return-position `impl Trait`. Keep `where` clauses for long, shared, or higher-ranked bounds; avoid style-only churn.",
+    )
+    .example(include_str!("../../examples/src/associated_type_bounds.rs")),
+    rule(
+        "diagnostic_on_unimplemented",
+        78,
+        &[Api, Docs],
+        Conditional,
+        "Add #[diagnostic::on_unimplemented(..)] to traits with misleading default errors.",
+        "Customize `message`, `label`, and `note` (`{Self}` and generic placeholders) on blanket, handler, or conversion traits. Leave traits with clear default errors alone; it is a compiler hint and invalid keys only warn.",
+    )
+    .example(include_str!("../../examples/src/diagnostic_on_unimplemented.rs")),
     rule(
         "c_string_literals",
         77,
@@ -634,7 +836,8 @@ pub const RULES: &[Rule] = &[
         "Use async fn in traits when callers need no bound that it cannot express.",
         "The returned future's `Send` and other auto traits are not visible to callers of a public trait. Keep an explicit future or an established helper where a bound, compatibility, or dyn-compatibility contract needs it.",
     )
-    .edition(2018),
+    .edition(2018)
+    .example(include_str!("../../examples/src/async_fn_in_trait.rs")),
     rule(
         "cargo_lints_table",
         74,
@@ -642,7 +845,17 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Keep shared lint policy in Cargo lint tables.",
         "Prefer `[lints]` or inherited `[workspace.lints]` to broad `RUSTFLAGS` and scattered crate attributes, and keep inheritance explicit.",
-    ),
+    )
+    .example(include_str!("../../examples/cargo/cargo_lints_table.toml")),
+    rule(
+        "extern_c_unwind",
+        71,
+        &[Ffi, Panics],
+        Conditional,
+        "Use extern \"C-unwind\" only when unwinding across FFI is an explicit ABI contract.",
+        "Use `extern \"C-unwind\"` (or `\"system-unwind\"`) for foreign callbacks or C++ interop where unwinding across frames is defined and handled. Otherwise keep `extern \"C\"` and catch unwinding panics before foreign frames (`extern \"C\"` aborts on uncaught unwinds from Rust 1.81 and is undefined behavior earlier).",
+    )
+    .example(include_str!("../../examples/src/extern_c_unwind.rs")),
     rule(
         "std_once_cell_lock",
         70,
@@ -735,7 +948,7 @@ mod tests {
             };
             assert_eq!(rule.is_available(&pinned), available, "{msrv:?}");
         }
-        assert_eq!(rule.requirement(), "toolchain 1.100, MSRV 1.79");
+        assert_eq!(rule.requirement().to_string(), "toolchain 1.100, MSRV 1.79");
     }
 
     #[test]
@@ -758,7 +971,7 @@ mod tests {
         let mut ids = HashSet::new();
         for rule in RULES {
             assert!(ids.insert(rule.id), "duplicate ID: {}", rule.id);
-            assert!(!rule.topics.is_empty(), "{}", rule.id);
+            assert_ne!(rule.topic_mask, 0, "{}", rule.id);
             assert!(!rule.summary.is_empty(), "{}", rule.id);
             assert!(!rule.guidance.is_empty(), "{}", rule.id);
             assert!(
@@ -818,17 +1031,71 @@ mod tests {
 
     #[test]
     fn every_topic_has_content_and_every_heading_names_topics() {
-        for (names, body) in convention_sections() {
+        let joined: Vec<&str> = TOPICS.iter().map(|(name, _)| *name).collect();
+        assert_eq!(TOPIC_NAMES, joined.join(", "));
+        for section in CONVENTIONS.split("\n## ").skip(1) {
+            let (heading, body) = section.split_once('\n').unwrap_or((section, ""));
+            let names: Vec<Result<Topic, String>> = heading.split(", ").map(Topic::parse).collect();
             assert!(names.iter().all(Result::is_ok), "{names:?}");
-            assert!(body.lines().all(|line| line.starts_with("- ")), "{names:?}");
-        }
-        for (name, topic) in TOPICS {
-            let topics = [*topic];
             assert!(
-                RULES.iter().any(|rule| rule.matches(&topics))
-                    || conventions(&topics).next().is_some(),
-                "{name}"
+                body.trim().lines().all(|line| line.starts_with("- ")),
+                "{names:?}"
             );
         }
+        for (name, topic) in TOPICS {
+            assert_eq!(Topic::parse(name), Ok(*topic), "{name}");
+            let mut topics = TopicSet::default();
+            topics.insert(*topic);
+            assert!(
+                conventions(topics).next().is_some(),
+                "{name} has no conventions"
+            );
+        }
+    }
+
+    #[test]
+    fn every_example_file_is_embedded_by_a_rule() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples");
+        let mut files = HashSet::new();
+        for entry in fs::read_dir(base.join("src")).expect("examples src directory") {
+            let path = entry.expect("example entry").path();
+            let stem = path
+                .file_stem()
+                .expect("file stem")
+                .to_string_lossy()
+                .into_owned();
+            if stem != "lib" {
+                assert!(files.insert(stem.clone()), "duplicate example: {stem}");
+            }
+        }
+        for entry in fs::read_dir(base.join("cargo")).expect("examples cargo directory") {
+            let path = entry.expect("cargo example entry").path();
+            let contents = fs::read_to_string(&path).expect("read cargo example");
+            contents
+                .parse::<toml::Table>()
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let stem = path
+                .file_stem()
+                .expect("file stem")
+                .to_string_lossy()
+                .into_owned();
+            assert!(files.insert(stem.clone()), "duplicate example: {stem}");
+        }
+        let embedded: HashSet<&str> = RULES
+            .iter()
+            .filter(|rule| rule.example.is_some())
+            .map(|rule| rule.id)
+            .collect();
+        for stem in &files {
+            assert!(
+                embedded.contains(stem.as_str()),
+                "example {stem} is not embedded by any rule"
+            );
+        }
+        assert_eq!(
+            embedded.len(),
+            files.len(),
+            "rule examples and files diverged"
+        );
     }
 }

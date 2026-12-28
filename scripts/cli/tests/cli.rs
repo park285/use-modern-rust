@@ -94,6 +94,18 @@ fn invalid_input_fails_with_a_reason() {
             "only once",
         ),
         (
+            "list --rust-version 1.88 --since 1.80 --since 1.85 --topic api",
+            "only once",
+        ),
+        (
+            "list --rust-version 1.88 --since latest --topic api",
+            "invalid Rust version",
+        ),
+        (
+            "list --rust-version 1.88 --topic api --explain --explain",
+            "only once",
+        ),
+        (
             "list --rust-version 1.81 --topic api --no-conventions --no-conventions",
             "only once",
         ),
@@ -139,16 +151,90 @@ fn json_carries_the_same_decisions_as_the_text() {
     let section = list["conventions"][0].as_str().expect("a convention");
     assert!(text.contains(section), "{section}");
 
-    let (_, output) = run("explain let_chains sync_view --format json");
+    let (_, output) = run("explain c_string_literals let_chains sync_view --format json");
     let details: Value = serde_json::from_str(&output).expect("one JSON document");
-    let [let_chains, sync_view] = details["rules"].as_array().expect("rules").as_slice() else {
+    let [c_string_literals, let_chains, sync_view] =
+        details["rules"].as_array().expect("rules").as_slice()
+    else {
         panic!("{output}");
     };
+    assert_eq!(c_string_literals["minimum_rust"], "1.77");
+    assert_eq!(c_string_literals["minimum_edition"], 2021);
+    assert_eq!(c_string_literals["has_example"], false);
+    assert!(c_string_literals["example"].is_null());
     assert_eq!(let_chains["minimum_rust"], "1.88");
     assert_eq!(let_chains["minimum_edition"], 2024);
-    assert!(let_chains["example"].is_null());
+    assert_eq!(let_chains["has_example"], true);
+    assert!(let_chains["example"].is_string());
     assert!(sync_view["minimum_edition"].is_null());
+    assert_eq!(sync_view["has_example"], true);
     assert!(sync_view["example"].is_string());
+}
+
+#[test]
+fn list_since_filters_available_rules_while_keeping_withheld_limits() {
+    let (success, output) = run(
+        "list --rust-version 1.95 --edition 2024 --since 1.88 --topic control-flow --no-conventions",
+    );
+    assert!(success, "{output}");
+    let (available, withheld) = output
+        .split_once("Do not use here: ")
+        .expect("unavailable rules");
+    assert!(available.contains("if_let_guards: "), "{output}");
+    assert!(available.contains("let_chains: "), "{output}");
+    assert!(!available.contains("exclusive_range_patterns"), "{output}");
+    assert!(withheld.contains("drop_guard (1.100)"), "{output}");
+    assert!(withheld.contains("never_type (1.100)"), "{output}");
+
+    let (success, empty) = run(
+        "list --rust-version 1.85 --edition 2024 --since 1.90 --topic control-flow --no-conventions",
+    );
+    assert!(success, "{empty}");
+    assert!(
+        empty.contains("--since 1.90 is newer than target 1.85, so no available rules match."),
+        "{empty}"
+    );
+}
+
+#[test]
+fn list_explain_prints_full_details_and_examples_in_one_call() {
+    let (success, text) = run(
+        "list --rust-version 1.101 --edition 2024 --since 1.100 --topic cargo,cargo --explain --no-conventions",
+    );
+    assert!(success, "{text}");
+    assert!(
+        text.contains("cargo_trim_paths (conditional) [1.101]: "),
+        "{text}"
+    );
+    assert!(text.contains("trim-paths = \"object\""), "{text}");
+    assert!(
+        text.contains("global-min-publish-age = \"7 days\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("Source: https://blog.rust-lang.org/2026/12/24/Rust-1.101.0/"),
+        "{text}"
+    );
+
+    let (success, json_text) = run(
+        "list --rust-version 1.101 --edition 2024 --since 1.101 --topic cargo --explain --no-conventions --format json",
+    );
+    assert!(success, "{json_text}");
+    let doc: Value = serde_json::from_str(&json_text).expect("JSON");
+    let rules = doc["rules"].as_array().expect("rules");
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0]["id"], "cargo_trim_paths");
+    assert!(rules[0]["guidance"].is_string());
+    assert!(rules[0]["example"].is_string());
+    assert!(rules[0]["source"].is_string());
+}
+
+#[test]
+fn info_reports_curated_rule_and_example_counts() {
+    let (success, output) = run("info");
+    assert!(success, "{output}");
+    assert!(output.contains("curated rules ("), "{output}");
+    assert!(output.contains("with examples) from Rust 1.70"), "{output}");
 }
 
 #[cfg(unix)]
@@ -288,6 +374,7 @@ fn the_wrapper_ignores_the_configuration_of_an_enclosing_project() {
         "scripts/cli/Cargo.lock",
         "scripts/cli/Cargo.toml",
         "scripts/cli/src",
+        "scripts/examples/cargo",
         "scripts/examples/src",
     ] {
         let destination = installed.join(path);
@@ -325,6 +412,11 @@ fn the_wrapper_ignores_the_configuration_of_an_enclosing_project() {
         .current_dir(&project)
         .env("PATH", format!("{}:{path}", stubs.display()))
         .env("XDG_CACHE_HOME", project.join("cache"))
+        .env("RUSTFLAGS", "-Z unstable-flag-that-fails-on-stable")
+        .env(
+            "CARGO_ENCODED_RUSTFLAGS",
+            "-Z\x1funstable-flag-that-fails-on-stable",
+        )
         .env_remove("RUSTUP_TOOLCHAIN")
         .output()
         .expect("run the wrapper");
@@ -335,13 +427,13 @@ fn the_wrapper_ignores_the_configuration_of_an_enclosing_project() {
 
 #[test]
 fn explain_prints_the_requirement_and_the_example() {
-    let (success, output) = run("explain let_chains drop_guard");
+    let (success, output) = run("explain let_chains drop_guard drop_guard");
     assert!(success, "{output}");
     assert!(
         output.starts_with("let_chains [1.88, Edition 2024]: "),
         "{output}"
     );
-    assert!(output.contains("DropGuard::dismiss(nums);"), "{output}");
+    assert_eq!(output.matches("DropGuard::dismiss(nums);").count(), 1);
     assert!(
         output.ends_with("Source: https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/\n"),
         "{output}"

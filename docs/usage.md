@@ -17,14 +17,15 @@ The agent runs the bundled CLI for the package it is touching, reads the filtere
 alias rust-guide='sh ~/.agents/skills/use-modern-rust/scripts/run-tool.sh'
 
 rust-guide list --file-path src/lib.rs --topic async,errors
+rust-guide list --file-path src/lib.rs --since 1.85 --topic control-flow,collections --explain --no-conventions
 rust-guide list --rust-version 1.81 --edition 2021 --topic cargo
 rust-guide explain let_chains drop_guard
 rust-guide info
 ```
 
-- `list` resolves the nearest package (including `[workspace.package]` inheritance), prints compatible features, lists withheld newer features with their minimum version/Edition, and prints conventions for the requested topics (pass `--no-conventions` when querying additional packages in the same workspace with the same topics). `--file-path` may point to a file that has not been created yet.
+- `list` resolves the nearest package (including `[workspace.package]` inheritance), prints compatible features, lists withheld newer features with their minimum version/Edition, and prints conventions for the requested topics (pass `--no-conventions` when querying additional packages in the same workspace with the same topics, `--since VERSION` to filter available rules to features introduced at or after `VERSION` while keeping withheld limits visible, and `--explain` on narrow queries to print full guidance, examples, and release links in one call). `--file-path` may point to a file that has not been created yet.
 - `explain` prints a rule's version requirement, constraints, official Rust release blog link, and an executable example where syntax or imports are new.
-- `info` prints the CLI version, build MSRV (`1.85`), and audited Rust release range.
+- `info` prints the CLI version, build MSRV (`1.85`), rule and executable example counts, and audited Rust release range.
 
 Features marked `(conditional)` apply only when their stated condition holds. Features marked `(optional)` are stylistic choices and do not justify churn in working code.
 
@@ -38,9 +39,9 @@ Run `rust-guide --help` for all options and topic names.
 rust-guide list --file-path src/lib.rs --topic async --format json | jq -r '.rules[].id'
 ```
 
-- `list`: `target` (`package`, `msrv`, `edition`, `toolchain`; `null` when unknown), `notes`, `rules` (available), `withheld` (unavailable on this target), and `conventions`.
+- `list`: `target` (`package`, `msrv`, `edition`, `toolchain`; `null` when unknown), `notes`, `rules` (available; full `explain` entries when `--explain` is passed), `withheld` (unavailable on this target), and `conventions`.
 - `explain`: `rules`, adding `guidance`, `example`, and `source` to each entry.
-- Each rule summary carries `id`, `minimum_rust`, `minimum_msrv` (the lowest `rust-version` for which Cargo applies a toolchain rule; usually `null`), `minimum_edition` (`null` if any Edition works), `version_source` (`"msrv"` or `"msrv or toolchain"`), `recommendation` (`"standard"`, `"conditional"`, or `"optional"`), `topics`, and `summary`.
+- Each rule summary carries `id`, `minimum_rust`, `minimum_msrv` (the lowest `rust-version` for which Cargo applies a toolchain rule; usually `null`), `minimum_edition` (`null` if any Edition works), `version_source` (`"msrv"` or `"msrv or toolchain"`), `recommendation` (`"standard"`, `"conditional"`, or `"optional"`), `topics`, `has_example`, and `summary`.
 
 Invalid arguments or manifests write an error message to `stderr` and exit with status `1` in both formats.
 
@@ -52,7 +53,7 @@ Note that the CLI's own build MSRV (`1.85`) is separate from the target crate's 
 
 ## Cache, updates, and troubleshooting
 
-`run-tool.sh` builds the CLI from the filesystem root with the oldest installed toolchain that is 1.85 or newer, or else with the default toolchain. A `rust-toolchain.toml` or `.cargo/config.toml` in the surrounding project has no effect on it.
+`run-tool.sh` builds the CLI from the filesystem root with the oldest installed toolchain that is 1.85 or newer, or else with the default toolchain, and clears enclosing `RUSTFLAGS` / `CARGO_ENCODED_RUSTFLAGS` / `CARGO_BUILD_RUSTFLAGS`. A `rust-toolchain.toml` or `.cargo/config.toml` in the surrounding project has no effect on it.
 
 Compiled binaries live in `${XDG_CACHE_HOME:-$HOME/.cache}/modern-rust-guidelines/<version>/modern-rust-guidelines`. Updating documentation or `SKILL.md` does not trigger a rebuild; updating `scripts/VERSION` (or setting `MODERN_RUST_GUIDELINES_REBUILD=1` during local development) rebuilds the binary. Remove `${XDG_CACHE_HOME:-$HOME/.cache}/modern-rust-guidelines` at any time to clear cached builds.
 

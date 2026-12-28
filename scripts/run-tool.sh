@@ -1,9 +1,12 @@
 #!/usr/bin/env sh
 set -eu
 
-script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
-cli_dir="${script_dir}/cli"
-cli_version="$(sed -n '1p' "${script_dir}/VERSION")"
+# Avoid subshells and external `dirname` on cache hits; resolve canonically only when building.
+case "$0" in
+	*/*) script_dir="${0%/*}" ;;
+	*) script_dir="." ;;
+esac
+IFS= read -r cli_version < "${script_dir}/VERSION"
 binary_name="modern-rust-guidelines"
 
 if [ -n "${XDG_CACHE_HOME:-}" ]; then
@@ -17,9 +20,7 @@ fi
 
 install_dir="${cache_root}/${cli_version}"
 binary_path="${install_dir}/${binary_name}"
-build_target="${cache_root}/build/${cli_version}/target"
 temp_dir=""
-cli_msrv="$(sed -n 's/^rust-version = "\([^"]*\)"$/\1/p' "${cli_dir}/Cargo.toml")"
 
 # Print the oldest installed release that can build the CLI, whatever the default toolchain is.
 find_toolchain() {
@@ -42,6 +43,7 @@ find_toolchain() {
 # this skill must not choose the toolchain or the build settings of the CLI.
 build_cargo() (
 	cd /
+	unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS
 	if [ -n "${build_toolchain}" ]; then
 		exec rustup run "${build_toolchain}" cargo "$@"
 	fi
@@ -53,6 +55,12 @@ if [ "${MODERN_RUST_GUIDELINES_REBUILD:-0}" = "1" ] || [ ! -x "${binary_path}" ]
 		echo "modern-rust-guidelines: Cargo is required to build the bundled CLI" >&2
 		exit 1
 	fi
+
+	cli_dir="$(CDPATH= cd -- "${script_dir}/cli" && pwd -P)"
+
+	# Reuse one shared build target directory across versions to bound disk use and
+	# avoid recompiling dependencies on every version bump.
+	build_target="${cache_root}/build/target"
 
 	# Fall back to a per-run temporary directory when a sandbox blocks cache writes.
 	if ! mkdir -p "${install_dir}" "${build_target}" 2>/dev/null || [ ! -w "${install_dir}" ] || [ ! -w "${build_target}" ]; then
@@ -69,6 +77,7 @@ if [ "${MODERN_RUST_GUIDELINES_REBUILD:-0}" = "1" ] || [ ! -x "${binary_path}" ]
 
 	echo "modern-rust-guidelines: building ${cli_version} into ${install_dir}" >&2
 
+	cli_msrv="$(sed -n 's/^rust-version = "\([^"]*\)"$/\1/p' "${cli_dir}/Cargo.toml")"
 	build_toolchain="$(find_toolchain)"
 	if [ -n "${build_toolchain}" ] && ! rustup run "${build_toolchain}" cargo --version >/dev/null 2>&1; then
 		build_toolchain=""

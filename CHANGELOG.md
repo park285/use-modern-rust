@@ -2,6 +2,18 @@
 
 Notable changes to `use-modern-rust` are documented in this file.
 
+## v0.6.11 — 2026-12-29
+
+### Guidelines and rulepack
+- Added 11 version-gated rules with compiler probes covering previously unrepresented topics and `clippy::incompatible_msrv` blind spots: `maybe_uninit_slice` (1.93), `file_lock` (1.89), `slice_as_chunks` (1.88), `io_pipe` (1.87), `strict_provenance` (1.84), `macro_expr_2021` (1.83), `exclusive_range_patterns` (1.80), `inline_const` (1.79), `associated_type_bounds` (1.79), `diagnostic_on_unimplemented` (1.78), and `extern_c_unwind` (1.71).
+- Filled version-independent convention gaps across all 20 topics (adding `arithmetic`, `collections`, and `platform` sections and expanding 9 other topics) and tightened `SKILL.md` and `references/conventions.md` for higher token density.
+- Expanded verified examples from 9 to 48 (42 compiled Rust examples in `scripts/examples/src/` plus 6 TOML-validated Cargo configuration examples in `scripts/examples/cargo/`), with unit tests verifying 1:1 embedding and complete topic coverage.
+
+### CLI and performance
+- Added `--since VERSION` (with a diagnostic note when newer than the target ceiling) and `--explain` to `list`, added `has_example` to JSON rule summaries and example counts to `info`, and deduplicated `--topic` inputs and repeated `explain` IDs.
+- Switched topic matching to a compile-time `u32` bitmask (`TopicSet`), replaced `requirement`/`announcement` and `Do not use here:` formatting with zero-allocation `Display`/streaming writes, streamed JSON with `serde_json::to_writer` into `BufWriter`, and short-circuited `workspace.exclude` checks in `target.rs` before filesystem canonicalization.
+- Tuned `scripts/cli` release builds (`opt-level = "z"`, `lto = "thin"`, `codegen-units = 1`, `strip = "symbols"`, `panic = "abort"`), eliminated all subshells and external forks on cache hits in `scripts/run-tool.sh`, reused a shared `build/target` cache directory across versions, and cleared enclosing `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, and `CARGO_BUILD_RUSTFLAGS`.
+
 ## v0.6.10 — 2026-12-29
 
 ### Guidelines

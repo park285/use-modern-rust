@@ -5,7 +5,9 @@ use std::process::ExitCode;
 
 use serde_json::{Value, json};
 
-use rules::{AUDIT_DATE, AUDITED_THROUGH, COVERAGE_FLOOR, RULES, Rule, Topic};
+use rules::{
+    AUDIT_DATE, AUDITED_THROUGH, COVERAGE_FLOOR, RULES, Rule, TOPIC_NAMES, Topic, TopicSet,
+};
 use target::{RustVersion, Target};
 
 mod rules;
@@ -14,8 +16,8 @@ mod target;
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 const USAGE: &str = "Usage:
-  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] [--cargo-version VERSION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
-  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] [--cargo-version VERSION] --topic TOPIC[,TOPIC]... [--no-conventions] [--format text|json]
+  modern-rust-guidelines list --file-path PATH [--rust-version VERSION] [--edition EDITION] [--cargo-version VERSION] [--since VERSION] --topic TOPIC[,TOPIC]... [--explain] [--no-conventions] [--format text|json]
+  modern-rust-guidelines list --rust-version VERSION [--edition EDITION] [--cargo-version VERSION] [--since VERSION] --topic TOPIC[,TOPIC]... [--explain] [--no-conventions] [--format text|json]
   modern-rust-guidelines explain RULE_ID... [--format text|json]
   modern-rust-guidelines info
   modern-rust-guidelines --version
@@ -46,7 +48,9 @@ struct ListOptions {
     rust_version: Option<RustVersion>,
     edition: Option<u16>,
     cargo_version: Option<RustVersion>,
-    topics: Vec<Topic>,
+    since: Option<RustVersion>,
+    topics: TopicSet,
+    explain: bool,
     no_conventions: bool,
     format: Option<Format>,
 }
@@ -69,7 +73,9 @@ impl From<io::Error> for Failure {
 }
 
 fn main() -> ExitCode {
-    let message = match run(&mut io::stdout().lock()) {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let result = run(&mut out).and_then(|()| out.flush().map_err(Failure::from));
+    let message = match result {
         Ok(()) => return ExitCode::SUCCESS,
         // Downstream readers such as `head` may close stdout early.
         Err(Failure::Output(error)) if error.kind() == ErrorKind::BrokenPipe => {
@@ -101,7 +107,7 @@ fn run(out: &mut impl Write) -> Result<(), Failure> {
 }
 
 fn usage() -> String {
-    format!("{USAGE}\n\nTopics: {}", rules::topic_names())
+    format!("{USAGE}\n\nTopics: {TOPIC_NAMES}")
 }
 
 fn parse_list_options(arguments: Vec<String>) -> Result<ListOptions, String> {
@@ -123,15 +129,20 @@ fn parse_list_options(arguments: Vec<String>) -> Result<ListOptions, String> {
                 let version = RustVersion::parse(&value()?)?;
                 options.cargo_version.replace(version).is_some()
             }
+            "--since" => {
+                let version = RustVersion::parse(&value()?)?;
+                options.since.replace(version).is_some()
+            }
             "--edition" => {
                 let edition = target::parse_edition(&value()?)?;
                 options.edition.replace(edition).is_some()
             }
+            "--explain" => std::mem::replace(&mut options.explain, true),
             "--no-conventions" => std::mem::replace(&mut options.no_conventions, true),
             "--format" => options.format.replace(Format::parse(&value()?)?).is_some(),
             "--topic" => {
                 for name in value()?.split(',') {
-                    options.topics.push(Topic::parse(name)?);
+                    options.topics.insert(Topic::parse(name)?);
                 }
                 false
             }
@@ -144,8 +155,7 @@ fn parse_list_options(arguments: Vec<String>) -> Result<ListOptions, String> {
 
     if options.topics.is_empty() {
         return Err(format!(
-            "list requires --topic; expected one or more of: {}",
-            rules::topic_names()
+            "list requires --topic; expected one or more of: {TOPIC_NAMES}"
         ));
     }
     if options.file_path.is_none() && options.rust_version.is_none() {
@@ -165,28 +175,40 @@ fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
     target.check_edition()?;
 
     let notes = notes(&options, &target);
-    let (available, withheld): (Vec<&Rule>, Vec<&Rule>) = RULES
+    let (mut available, withheld): (Vec<&Rule>, Vec<&Rule>) = RULES
         .iter()
-        .filter(|rule| rule.matches(&options.topics))
+        .filter(|rule| rule.matches(options.topics))
         .partition(|rule| rule.is_available(&target));
-    let conventions: Vec<&str> = if options.no_conventions {
-        Vec::new()
-    } else {
-        rules::conventions(&options.topics).collect()
-    };
+    if let Some(since) = options.since {
+        available.retain(|rule| rule.since() >= since);
+    }
 
     if options.format == Some(Format::Json) {
-        let summaries = |rules: &[&Rule]| -> Vec<Value> {
-            rules.iter().map(|rule| rule.summary_json()).collect()
+        let conventions: Vec<&str> = if options.no_conventions {
+            Vec::new()
+        } else {
+            rules::conventions(options.topics).collect()
         };
+        let available_json: Vec<Value> = available
+            .iter()
+            .map(|rule| {
+                if options.explain {
+                    rule.detail_json()
+                } else {
+                    rule.summary_json()
+                }
+            })
+            .collect();
+        let withheld_json: Vec<Value> = withheld.iter().map(|rule| rule.summary_json()).collect();
         let document = json!({
             "target": target.to_json(),
             "notes": notes,
-            "rules": summaries(&available),
-            "withheld": summaries(&withheld),
+            "rules": available_json,
+            "withheld": withheld_json,
             "conventions": conventions,
         });
-        writeln!(out, "{document}")?;
+        serde_json::to_writer(&mut *out, &document).map_err(io::Error::from)?;
+        writeln!(out)?;
         return Ok(());
     }
 
@@ -195,17 +217,26 @@ fn list(out: &mut impl Write, options: ListOptions) -> Result<(), Failure> {
         writeln!(out, "Note: {note}")?;
     }
     for rule in &available {
-        writeln!(out, "{}{}: {}", rule.id, rule.strength(), rule.summary)?;
+        if options.explain {
+            write_rule_detail(out, rule)?;
+        } else {
+            writeln!(out, "{}{}: {}", rule.id, rule.strength(), rule.summary)?;
+        }
     }
     if target.rust_version.is_some() && !withheld.is_empty() {
-        let withheld: Vec<String> = withheld
-            .iter()
-            .map(|rule| format!("{} ({})", rule.id, rule.requirement()))
-            .collect();
-        writeln!(out, "Do not use here: {}", withheld.join(", "))?;
+        write!(out, "Do not use here: ")?;
+        for (index, rule) in withheld.iter().enumerate() {
+            if index > 0 {
+                write!(out, ", ")?;
+            }
+            write!(out, "{} ({})", rule.id, rule.requirement())?;
+        }
+        writeln!(out)?;
     }
-    for section in conventions {
-        writeln!(out, "{section}")?;
+    if !options.no_conventions {
+        for section in rules::conventions(options.topics) {
+            writeln!(out, "{section}")?;
+        }
     }
     Ok(())
 }
@@ -231,11 +262,25 @@ fn notes(options: &ListOptions, target: &Target) -> Vec<String> {
         )),
         Some(_) => {}
     }
-    if RULES
+    let has_toolchain_rule = RULES
         .iter()
-        .any(|rule| rule.matches(&options.topics) && rule.is_toolchain_gated())
-    {
+        .any(|rule| rule.matches(options.topics) && rule.is_toolchain_gated());
+    if has_toolchain_rule {
         notes.extend(cargo_gate_note(target));
+    }
+    if let Some(since) = options.since {
+        let ceiling = if has_toolchain_rule {
+            target.effective_cargo_version()
+        } else {
+            target.rust_version
+        };
+        if let Some(ceiling) = ceiling {
+            if since > ceiling {
+                notes.push(format!(
+                    "--since {since} is newer than target {ceiling}, so no available rules match."
+                ));
+            }
+        }
     }
     notes
 }
@@ -255,10 +300,7 @@ fn cargo_gate_note(target: &Target) -> Option<String> {
         target.toolchain_version(),
         target.rust_version,
     ) {
-        (_, Some(tc), Some(msrv)) if tc > msrv => Some(format!(
-            "Cargo-only rules use pinned toolchain {tc} (verify CI runs at least Cargo {tc}); {msrv_clause}"
-        )),
-        (_, Some(tc), None) => Some(format!(
+        (_, Some(tc), msrv) if msrv.is_none_or(|msrv| tc > msrv) => Some(format!(
             "Cargo-only rules use pinned toolchain {tc} (verify CI runs at least Cargo {tc}); {msrv_clause}"
         )),
         (Some(channel), None, Some(msrv)) => Some(format!(
@@ -296,28 +338,34 @@ fn explain(out: &mut impl Write, arguments: Vec<String>) -> Result<(), Failure> 
     let rules = rules::find(&ids)?;
     if format == Format::Json {
         let details: Vec<Value> = rules.iter().map(|rule| rule.detail_json()).collect();
-        writeln!(out, "{}", json!({ "rules": details }))?;
+        serde_json::to_writer(&mut *out, &json!({ "rules": details })).map_err(io::Error::from)?;
+        writeln!(out)?;
         return Ok(());
     }
     for rule in rules {
-        writeln!(
-            out,
-            "{}{} [{}]: {} {}",
-            rule.id,
-            rule.strength(),
-            rule.requirement(),
-            rule.summary,
-            rule.guidance
-        )?;
-        if let Some(example) = rule.example {
-            write!(out, "{example}")?;
-        }
-        writeln!(out, "Source: {}", rule.announcement())?;
+        write_rule_detail(out, rule)?;
     }
     Ok(())
 }
 
+fn write_rule_detail(out: &mut impl Write, rule: &Rule) -> io::Result<()> {
+    writeln!(
+        out,
+        "{}{} [{}]: {} {}",
+        rule.id,
+        rule.strength(),
+        rule.requirement(),
+        rule.summary,
+        rule.guidance
+    )?;
+    if let Some(example) = rule.example {
+        write!(out, "{example}")?;
+    }
+    writeln!(out, "Source: {}", rule.announcement())
+}
+
 fn info(out: &mut impl Write) -> io::Result<()> {
+    let examples = RULES.iter().filter(|rule| rule.example.is_some()).count();
     writeln!(
         out,
         "modern-rust-guidelines {VERSION}, build MSRV {}",
@@ -325,7 +373,7 @@ fn info(out: &mut impl Write) -> io::Result<()> {
     )?;
     writeln!(
         out,
-        "{} curated rules from Rust {COVERAGE_FLOOR}, audited through {AUDITED_THROUGH} on {AUDIT_DATE}",
+        "{} curated rules ({examples} with examples) from Rust {COVERAGE_FLOOR}, audited through {AUDITED_THROUGH} on {AUDIT_DATE}",
         RULES.len()
     )
 }

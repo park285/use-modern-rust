@@ -1,0 +1,3 @@
+# In .cargo/config.toml (Cargo 1.84+; ignored by older Cargo)
+[resolver]
+incompatible-rust-versions = "fallback"

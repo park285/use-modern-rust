@@ -4,109 +4,134 @@ Version-independent guidance supplementing `SKILL.md` where repository rules and
 
 ## api
 
-- Apply strictly in shared libraries; application internals may use simpler concrete borrows and `Vec` returns.
-- Expose each public item at one canonical path with minimal visibility. Re-export by name, not `pub use module::*`, unless deliberately forwarding an entire surface such as a platform implementation.
-- Treat dependencies' `#[doc(hidden)]` items and macro internals as private. Call documented public APIs.
-- When a refactor could silently break callers, compile examples from another crate: assert existing `Send` and `Sync` bounds on types and returned futures, call `const fn` in const contexts, and exercise construction and matching. Do not add bounds by default.
-- Keep core logic in inherent methods and forward trait impls to them. Where the semantics fit, pair `len` with `is_empty`, `iter`/`iter_mut` with `IntoIterator` for `&T`/`&mut T`, and consider `FromIterator` and `Extend` for collections.
-- Take borrowed data (`&str`, `&[T]`, `Option<&T>`) instead of containers, keeping smart pointers, `RefCell`, deep generics, and incidental dependency types out of signatures; add `AsRef`, `Into`, `IntoIterator`, or iterator returns only where callers vary.
-- Widen dependency seams only as needed: concrete type, enum, narrow trait bound, then `dyn Trait`.
-- Prefer module functions (`parser::parse(..)`) without a receiver, reserving associated functions mainly for constructors.
-- Show cost and ownership in names (`as_`, `to_`, `into_`); avoid `get_`, unclear abbreviations, and `Service`/`Manager`/`Factory` suffixes, while keeping established public names.
-- Keep call sites clear: enums over ambiguous `bool` flags, named fields over tuples, and `#[must_use]` where ignoring a result is a bug.
+- Apply strictly in shared libraries; app internals may use concrete borrows and `Vec` returns.
+- Expose each public item at one canonical path with minimal visibility; re-export by name, not `pub use module::*`, unless forwarding a whole surface (e.g., platform module).
+- Treat dependency `#[doc(hidden)]` items and macro internals as private; call documented public APIs.
+- Before a refactor that could break callers silently, compile downstream checks from another crate: assert existing `Send`/`Sync` bounds on types/futures, call `const fn` in const contexts, and exercise construction/matching. Do not add bounds by default.
+- Put core logic in inherent methods and forward trait impls to them; pair `len`/`is_empty`, `iter`/`iter_mut` + `IntoIterator` (`&T`/`&mut T`), and `FromIterator`/`Extend` where semantics fit.
+- Accept borrowed views (`&str`, `&[T]`, `Option<&T>`) over containers; keep smart pointers, `RefCell`, deep generics, and incidental dependency types out of signatures, adding `AsRef`/`Into`/`IntoIterator` or iterator returns only where callers vary.
+- Widen seams only as needed: concrete type -> enum -> narrow trait bound -> `dyn Trait`.
+- Prefer receiverless module functions (`parser::parse(..)`); reserve associated functions mainly for constructors.
+- Show cost/ownership in names (`as_`, `to_`, `into_`); avoid `get_`, opaque abbreviations, and `Service`/`Manager`/`Factory` suffixes while keeping public names.
+- Keep call sites clear: enums over `bool` flags, named fields over tuples, `#[must_use]` where ignoring a result is a bug.
 
 ## types
 
-- Use the standard type carrying the invariant (`Path`, `NonZero*`); add a newtype when values are easy to mix up, carry invariants, or hide representation, leaving plain values bare otherwise.
-- For constrained types, keep fields private if direct access can bypass validation. Check `Default`, conversions, deserialization (including derives), setters, and mutable access (`DerefMut`, `AsMut`, `&mut`); a checked constructor alone is not enough.
-- Use `TryFrom`, `FromStr`, or a fallible constructor when some inputs are invalid; reserve panicking `const` constructors for constants. Use `From` only for infallible conversions and pair primary ones with a named constructor.
-- Above two optional parameters, prefer an options struct with a valid `Default`, or a builder returning `Result` for cross-field validation.
-- Implement traits only when their meaning fits; provide `Debug` on public types where practical and `Display` for user-facing text.
+- Use standard invariant-carrying types (`Path`, `NonZero*`); add a newtype only to prevent confusion, enforce invariants, or hide representation.
+- For constrained types, keep fields private when direct access bypasses validation; verify `Default`, conversions, deserialization (including derives), setters, and `&mut`/`DerefMut`/`AsMut`, not just constructors.
+- Use `TryFrom`, `FromStr`, or fallible constructors when inputs can fail (panicking `const` constructors for constants only); reserve `From` for infallible conversions and pair primary ones with named constructors.
+- Above two optional parameters, use an options struct with valid `Default`, or a builder returning `Result` for cross-field validation.
+- Implement traits only when semantics fit; provide `Debug` on public types where practical and `Display` for user-facing text.
 
 ## api, types
 
-- Consider `#[non_exhaustive]` for new extensible public enums and structs, not when callers need literals or `..Default::default()` updates. Before retrofitting it, check for breaking changes to external construction, destructuring, and exhaustive matches.
+- Consider `#[non_exhaustive]` on new extensible public enums/structs, not when callers need literals or `..Default::default()`; before retrofitting, check breakage to external construction, destructuring, and exhaustive matches.
 
 ## control-flow
 
-- When matching a `#[non_exhaustive]` enum, name known variants whose outcomes matter. Group only equivalent cases and choose deliberately what the wildcard does for future variants.
+- On `#[non_exhaustive]` enums, name known variants whose outcomes matter, group only equivalent cases, and choose wildcard behavior for future variants deliberately.
+- Keep `match` exhaustive on owned enums (no catch-all `_`) so new variants force every decision site to be reviewed.
+- Use `let ... else` for guard-clause early returns when the happy path needs the bound value, avoiding nesting without swallowing errors.
 
 ## errors
 
-- Match return types to recovery: `Option` for obvious absence, `Result` for recoverable failure, and panic only for bugs.
+- Match return types to recovery: `Option` for expected absence, `Result` for recoverable failure, panic only for bugs.
 - In libraries, prefer specific error types (keeping `source`) for failures callers distinguish over one catch-all enum; applications keep their report type.
-- Implement `From` for `?` only when a source maps unambiguously to one owned variant; use `map_err` to add context.
+- Implement `From` for `?` only when a source maps unambiguously to one owned variant; use `map_err` for context.
+- Do not repeat an inner error's message in `Display` when `Error::source` exposes it; keep public errors `Send + Sync + 'static` where practical.
 
 ## docs
 
-- Open with a ~15-word summary of current behavior, then only applicable `# Examples`, `# Errors`, `# Panics`, and `# Safety` sections; use `//!` for module purpose and keep history in commits.
+- Open with a ~15-word summary of current behavior, then only applicable `# Examples`, `# Errors`, `# Panics`, and `# Safety`; use `//!` for module purpose and keep history in commits.
 - Name non-obvious magic constants and state the constraint behind them.
+- Keep doc examples compiling as doctests (`no_run` over `ignore` when I/O blocks execution) and use intra-doc links (`[`Type`]`).
 
 ## async, concurrency
 
-- Stay synchronous unless awaiting; prefer `async fn` unless a named future is needed for a `Send` or lifetime bound, layout, or measured cost.
-- Prefer structured task ownership: give every task an explicit lifecycle and failure policy, and detach a task only when its independent lifetime and failure behavior are intentional. Distinguish timing out a wait from cancelling the underlying work: check whether dropping the future cancels the operation or leaves a separately spawned task running, and preserve ownership, capacity, shutdown, and backpressure until the work actually ends.
-- Avoid holding blocking locks or non-`Send` borrows across `.await`.
-- Keep long-running CPU work and blocking operations off async executor threads; when cooperative yielding is needed, choose its frequency from measured latency, throughput, and the runtime's scheduling behavior.
-- A library `static` or thread-local is per crate version, not process-global; pass state explicitly except for caches. Prefer explicit initialization: avoid running code before `main` unless a platform, runtime, or integration contract requires it.
+- Stay synchronous unless awaiting; prefer `async fn` unless a named future is needed for `Send`/lifetime bounds, layout, or measured cost.
+- Prefer structured task ownership with explicit lifecycles and failure policies; detach only when independent lifetime/failure handling is intentional. Distinguish timing out a wait from cancelling work: check whether dropping the future cancels the op or leaves a spawned task running, preserving ownership, capacity, shutdown, and backpressure until work ends.
+- Check cancellation safety whenever a future may drop mid-flight (`select!`, timeouts): never lose buffered data, partial writes, permits, or state invariants across `.await`.
+- Never hold blocking locks or non-`Send` borrows across `.await`; use `std::sync::Mutex`/`RwLock` for short non-awaited critical sections in consistent lock order, and justify atomic `Ordering` explicitly (never default to `Relaxed` for cross-thread sync).
+- Keep heavy CPU and blocking I/O off async executors; tune cooperative yielding from measured latency, throughput, and runtime scheduling.
+- Library `static`s and thread-locals are per crate version, not process-global; pass state explicitly except caches, and avoid pre-`main` init unless required by a platform, runtime, or integration contract.
 
 ## unsafe
 
-- Explain why safe alternatives are insufficient; cite benchmarks for performance-driven `unsafe`. Never use it to bypass lifetimes, thread-safety requirements, or an `unsafe_code` policy.
-- No safe call sequence may cause undefined behavior. Check every safe construction and mutation path, including public fields and unwinding. Never assume caller discipline or undocumented dependency behavior.
-- Use `unsafe fn` only for safety preconditions that types and checks cannot enforce. State caller or implementor obligations in `# Safety` on unsafe functions and traits.
-- Give each block and each `unsafe impl` its own `// SAFETY:` proof of the relevant obligations. Prove `Send` (transfer, use and drop on another thread) separately from `Sync` (safe cross-thread access through shared references).
-- Keep `unsafe` small behind a testable safe module boundary, and run Miri or repository soundness checks where available.
-- Free raw pointers with the matching allocator and layout (`Box::into_raw` with `Box::from_raw`), initialized and dropped once; reserve `Box::leak` for process-lifetime data.
+- Explain why safe alternatives fail and cite benchmarks for performance-driven `unsafe`; never bypass lifetimes, thread-safety, or an `unsafe_code` policy.
+- No safe call sequence may cause undefined behavior: audit every safe construction, mutation, public field, and unwind path without assuming caller discipline or undocumented dependency behavior.
+- Enforce aliasing, alignment, and init rules: no overlapping `&mut`, no mutation behind `&T` outside `UnsafeCell`, `MaybeUninit` for uninit storage, and unaligned pointer ops (never references) for `#[repr(packed)]` fields.
+- Use `unsafe fn` only for preconditions types/checks cannot enforce; document caller/implementor obligations in `# Safety`.
+- Give each `unsafe` block and `unsafe impl` its own `// SAFETY:` proof; prove `Send` (cross-thread transfer, use, drop) separately from `Sync` (concurrent `&T` access).
+- Keep `unsafe` small behind a testable safe boundary, run Miri/soundness checks where available, and free raw pointers once with matching allocator/layout (`Box::into_raw`/`from_raw`; `Box::leak` only for process-lifetime data).
 
 ## ffi
 
-- Keep FFI edges thin: convert ABI types, strings, layout, ownership, and errors at the boundary with safe Rust behind it, catching unwinding panics before foreign frames.
-- Across independently built dynamic libraries, pass opaque handles or explicitly ABI-compatible data (check every `#[repr(C)]` field). Never assume common Rust layouts, `TypeId`, statics, thread-local or runtime state, or allocators. Destroy and free in the owning component unless an explicit contract permits otherwise.
+- Keep FFI edges thin: convert ABI types, strings, layout, ownership, and errors at the boundary behind safe Rust, catching unwinding panics before foreign frames.
+- Across independent dylibs, pass opaque handles or `#[repr(C)]`/`#[repr(transparent)]` ABI data (checking every field); never assume shared Rust layouts, `TypeId`, statics, TLS, runtime state, or allocators, and free in the owning component unless contracted.
+- Check C strings for interior nul bytes and platform `c_char` signedness; use `extern "C-unwind"` (1.71+) only when cross-FFI unwinding is an explicit ABI contract.
 
 ## performance
 
-- Measure before custom allocators, hashers, concurrency, or `unsafe`; otherwise avoid needless allocation, cloning, and recomputation, preallocate from known bounds, and reuse buffers only with clear ownership and peak memory.
+- Measure before custom allocators, hashers, concurrency, or `unsafe`; cut needless allocation/cloning/recomputation, preallocate known bounds, and reuse buffers only with clear ownership and peak memory.
+- Box large/rare enum variants inflating hot structs or stacks, wrap unbuffered `Read`/`Write` loops in `BufReader`/`BufWriter`, and use `Cow` when most paths borrow.
+- Reserve `#[inline]` for measured small cross-crate hot functions/generic wrappers, and `#[inline(always)]` only with benchmark/codegen proof.
 
 ## macros
 
-- Prefer functions, traits, and types to macros, then `macro_rules!` to procedural macros when sufficient. Keep expansion, costs, and errors predictable; do not silently change signatures, ownership, or control flow, or generate unrelated public items.
-- When a proc-macro crate depends on its runtime crate's internals, align versions (such as `=x.y.z`) and release together.
+- Prefer functions/traits/types to macros, then `macro_rules!` to proc macros; keep expansion, costs, and errors predictable without silently altering signatures, ownership, control flow, or unrelated public items.
+- Pin exact versions (`=x.y.z`) and release together when a proc-macro depends on its runtime crate's internals.
 
 ## panics
 
-- Panic only on broken invariants or caller contracts, returning `Result` for operational or input errors, and leave shared state valid on unwind.
+- Panic only on broken invariants or caller contracts; return `Result` for operational/input errors and keep shared state valid on unwind.
 - Prefer pattern matching first, then `expect("why")` over `unwrap()` outside tests.
-- Use `catch_unwind` only at isolation boundaries—FFI entry points, request workers, or supervisors under `panic = "unwind"`—dropping suspect state and reporting the failure.
-- Propagate or abort on poisoned locks unless every panicking path leaves the data valid (`PoisonError::into_inner`).
+- Use `catch_unwind` only at isolation boundaries (FFI, workers, supervisors under `panic = "unwind"`), dropping suspect state and reporting failure; propagate/abort on poisoned locks unless every panicking path leaves data valid (`PoisonError::into_inner`).
 
 ## logging
 
 - Log constant messages with structured fields via the existing facade, recording each handled error once where its outcome is decided.
-- Never log secrets, credentials, raw payloads, or personal data; redact them in custom `Debug` and `Display` impls with a test.
-- Sample or aggregate in hot loops and avoid work for filtered events; keep `println!` to CLI output/examples and never commit `dbg!`.
+- Never log secrets, credentials, raw payloads, or personal data; redact them in custom `Debug`/`Display` impls with a test.
+- Sample/aggregate in hot loops, avoid work for filtered events, keep `println!` to CLI output/examples, and never commit `dbg!`.
 
 ## cargo
 
 - Treat declared MSRV and Edition—not the installed compiler—as the contract; workspace members follow workspace defaults unless intentionally separate.
-- Keep Cargo features additive (for example, an optional `std` feature rather than a negative `no_std` feature) so all supported combinations compile, preserving existing `no_std` support.
+- Keep features additive (e.g., optional `std`, not negative `no_std`) so all supported combinations compile while preserving `no_std`.
+- Keep build scripts deterministic/hermetic (`cargo:rerun-if-changed`/`env`, no source writes or network), and commit `Cargo.lock` for apps and workspaces with binaries.
 
 ## lints
 
-- Run the repository's format and Clippy checks; fix root causes and justify unavoidable overrides with `reason = ".."` (1.81+).
-- Resolve complexity or argument-count lints by splitting responsibilities, not with one-off argument tuples or forwarding wrappers.
+- Run repo format and Clippy checks; fix root causes and justify unavoidable overrides with `reason = ".."` (1.81+).
+- Resolve complexity/argument-count lints by splitting responsibilities, not one-off tuples or forwarding wrappers.
 
 ## style
 
-- These are fallback preferences. Follow repository style guides and consistent local patterns first. Do not treat stylistic differences alone as review findings.
-- Defer to `rustfmt` and local patterns.
-- Import types by name, qualify functions by module (`fs::read_to_string`), and limit globs to test `super::*`, central enum variants, and preludes.
-- Annotate types hidden by inference (`collect`, `parse`, deserialization, chained `into()`, or load-bearing integer widths).
-- Prefer `for` loops once chains need early exits, side effects, or multiple accumulators, and `write!`/`format!` over repeated `push_str`.
-- Clone only for a needed second value; cloning `Rc` or `Arc` is a cheap handle copy.
+- Fallback preferences only: follow repo guides and consistent nearby patterns first; never raise style differences alone as review findings.
+- Defer to `rustfmt`/local patterns; import types by name, qualify functions by module (`fs::read_to_string`), limit globs to test `super::*`, central enums, and preludes.
+- Annotate inference-hidden types (`collect`, `parse`, deserialization, chained `into()`, load-bearing integer widths).
+- Prefer `for` loops once chains need early exits, side effects, or multiple accumulators, and `write!`/`format!` over repeated `push_str`; clone only for a needed second value (`Rc`/`Arc` clones are cheap handles).
 
 ## tests
 
-- Test observable behavior, errors, edge cases, and regressions at the layer the project uses, not private implementation structure.
-- Derive expectations independently from specifications, boundary examples, properties, or reproducible regressions. Do not mirror implementation constants, formulas, or branches; assert a fixed value when it is itself an external contract.
-- Add seams for clocks, I/O, randomness, or environment only where needed (value injection or enums before mock traits), gating exported test helpers behind a non-default feature.
+- Test observable behavior, errors, edge cases, and regressions at the project's layer, not private structure.
+- Derive expectations independently from specs, boundary examples, properties, or regressions—never mirror implementation constants, formulas, or branches (assert fixed values only when externally contracted).
+- Keep concurrency/async tests deterministic (channels, barriers, controlled clocks—no fixed sleeps) and qualify panic tests with `#[should_panic(expected = "..")]`.
+- Add seams for clocks, I/O, randomness, or env only as needed (value injection/enums before mock traits), gating exported test helpers behind a non-default feature.
+
+## arithmetic
+
+- Pick overflow semantics explicitly: `checked_*` for untrusted/domain inputs, `saturating_*` for clamps, `wrapping_*` for modular math, `strict_*` (1.91+) or assertions for invariants; never rely on debug overflow panics in release builds.
+- Convert widths/signedness with `TryFrom` or infallible `From`/`into`; use `as` only when bounds are proven or bit-truncation is contracted.
+- Handle float `NaN`, `-0.0`, and rounding explicitly: `total_cmp` for deterministic order, avoid raw `==` without defined tolerance, use integer minor units or fixed-point for exact decimals.
+
+## collections
+
+- Prefer iterators, slicing, and fallible lookups (`get`, `first`, `split_at_checked` 1.80+) over raw index math on untrusted/computed indices; check bounds at boundaries.
+- Use `entry(..).or_insert_with(..)` for single-lookup map updates; double-lookup only to skip key allocation on hot reads.
+- Match collection guarantees: `BTreeMap`/`BTreeSet` for deterministic order/range queries, `VecDeque` for queue ends, `HashMap`/`HashSet` with default DoS-resistant hashing unless profiling justifies a non-cryptographic hasher on trusted keys.
+
+## platform
+
+- Keep OS paths/env strings in `Path`/`OsStr` instead of assuming UTF-8; convert lossily only at display boundaries.
+- Use fixed-width integers and explicit byte order (`to_be_bytes`, `from_le_bytes`) at wire/file/FFI boundaries; never serialize `usize`/`isize` or native-endian layouts.
+- Gate on capabilities (`cfg(unix)`, `cfg(windows)`, `cfg(target_endian)`, `cfg(target_pointer_width)`) before `target_os`; declare custom `cfg` flags instead of globally silencing `unexpected_cfgs`.

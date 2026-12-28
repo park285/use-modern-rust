@@ -205,15 +205,22 @@ impl Document {
 
     /// Matches Cargo's prefix rule, where an explicit `members` entry overrides `exclude`.
     fn excludes(&self, package_dir: &Path) -> Result<bool, String> {
+        let excluded = self.strings(&["workspace", "exclude"])?;
+        if excluded.is_empty() {
+            return Ok(false);
+        }
         let package_dir = normalize_existing(package_dir);
         let root_dir = parent(&self.path);
-        let lists = |key| -> Result<bool, String> {
-            let paths = self.strings(&["workspace", key])?;
-            Ok(paths
+        let matches_any = |paths: &[&str]| {
+            paths
                 .iter()
-                .any(|path| package_dir.starts_with(normalize_existing(&root_dir.join(path)))))
+                .any(|path| package_dir.starts_with(normalize_existing(&root_dir.join(path))))
         };
-        Ok(lists("exclude")? && !lists("members")?)
+        if !matches_any(&excluded) {
+            return Ok(false);
+        }
+        let members = self.strings(&["workspace", "members"])?;
+        Ok(!matches_any(&members))
     }
 }
 

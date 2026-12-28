@@ -1,0 +1,3 @@
+# In .cargo/config.toml (Cargo 1.97+) or CARGO_BUILD_WARNINGS=deny
+[build]
+warnings = "deny"

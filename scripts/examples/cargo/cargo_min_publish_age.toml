@@ -1,0 +1,3 @@
+# In .cargo/config.toml (Cargo 1.100+)
+[registry]
+global-min-publish-age = "7 days"

@@ -59,22 +59,22 @@ An entry without a reason is a narrow addition: its own documentation is enough 
 - 1.96: `expr` metavariables in `cfg`, and a dependency with both a Git repository and an alternate registry.
 - 1.95: `Vec::push_mut`, `Vec::insert_mut`, `update` and `try_update` on atomics, `as_ref_unchecked`, and `Layout::repeat`. `hint::cold_path` needs a measurement in each case.
 - 1.94: `element_offset`, `LazyLock::get`, `LazyLock::force_mut`, `Peekable::next_if_map`, and math constants. The configuration key `include` is a repository layout choice. TOML 1.1 syntax in `Cargo.toml` is cosmetic, and Cargo before 1.94 rejects it.
-- 1.93: `Vec::into_raw_parts`, `as_array` on slices, `VecDeque::pop_front_if`, `fmt::from_fn`, `Duration::from_nanos_u128`, `char::MAX_LEN_UTF8`, and the `MaybeUninit` slice methods.
+- 1.93: `Vec::into_raw_parts`, `as_array` on slices, `VecDeque::pop_front_if`, `fmt::from_fn`, `Duration::from_nanos_u128`, and `char::MAX_LEN_UTF8`.
 - 1.92: `RwLockWriteGuard::downgrade`, `new_zeroed`, `btree_map::Entry::insert_entry`, and `&raw` on union fields in safe code.
 - 1.91: `Path::file_prefix`, `Path::with_added_extension`, `Duration::from_mins`, `array::repeat`, `iter::chain`, `BTreeMap::extract_if`, `carrying_add`, `floor_char_boundary`, and `AtomicPtr::fetch_ptr_add`. `build.build-dir` and `host-tuple` configure one machine or CI job.
 - 1.90: `checked_sub_signed` and its siblings. `cargo publish --workspace` belongs to a release process.
-- 1.89: `File::lock`, `Result::flatten`, `NonNull::from_ref`, `NonZero<char>`, `OsString::leak`, and `repr(u128)`.
-- 1.88: `Cell::update`, `HashMap::extract_if`, `as_chunks`, and `cfg(true)`. Naked functions serve few crates, and `hint::select_unpredictable` needs a measurement in each case.
-- 1.87: `Vec::extract_if`, `split_off_first`, `io::pipe`, `is_multiple_of`, `cast_signed`, `unbounded_shl`, `offset_from_unsigned`, `String::extend_from_within`, and `asm_goto`.
+- 1.89: `Result::flatten`, `NonNull::from_ref`, `NonZero<char>`, `OsString::leak`, and `repr(u128)`.
+- 1.88: `Cell::update`, `HashMap::extract_if`, and `cfg(true)`. Naked functions serve few crates, and `hint::select_unpredictable` needs a measurement in each case.
+- 1.87: `Vec::extract_if`, `split_off_first`, `is_multiple_of`, `cast_signed`, `unbounded_shl`, `offset_from_unsigned`, `String::extend_from_within`, and `asm_goto`.
 - 1.86: `Vec::pop_if`, `OnceLock::wait`, `next_up`, and `NonZero::count_ones`. Safe `#[target_feature]` functions serve few crates.
 - 1.85: `ptr::fn_addr_eq`, `midpoint`, and `#[diagnostic::do_not_recommend]`. Edition 2024 is a migration that needs a request.
-- 1.84: `isqrt`, `Pin::as_deref_mut`, and `cargo::error` in build scripts. The strict provenance methods matter only to code that converts between pointers and integers.
+- 1.84: `isqrt`, `Pin::as_deref_mut`, and `cargo::error` in build scripts.
 - 1.83: `ControlFlow::break_value`, `Option::get_or_insert_default`, `Waker::new`, `hash_map::Entry::insert_entry`, new `ErrorKind` variants, `BufRead::skip_until`, and `package.autolib`. Mutable references in `const fn` need no new syntax. Cargo chooses the lockfile format from `rust-version`, so no advice is needed.
 - 1.82: `Option::is_none_or`, `is_sorted`, `iter::repeat_n`, `new_uninit`, and `cargo info`. Omitting patterns for empty types and float arithmetic in `const fn` need no new syntax.
 - 1.81: `fs::exists`, `hint::assert_unchecked`, `Duration::abs_diff`, `IoSlice::advance`, and the `PanicHookInfo` rename.
-- 1.80: `Option::take_if`, `split_at_checked`, `trim_ascii`, `as_flattened`, `Seek::seek_relative`, pointer methods on `NonNull`, `Ipv4Addr::to_bits`, and exclusive range patterns. The compiler checks `cfg` names by itself and explains how to declare a custom one.
-- 1.79: `path::absolute`, `utf8_chunks`, `unchecked_add`, `io::Error::downcast`, generic `NonZero`, inline `const` blocks, and associated type bounds. `cargo add` respects `rust-version` by itself.
-- 1.78: `cfg(target_abi)`. `#[diagnostic::on_unimplemented]` helps only traits that callers often fail to implement.
+- 1.80: `Option::take_if`, `split_at_checked`, `trim_ascii`, `as_flattened`, `Seek::seek_relative`, pointer methods on `NonNull`, and `Ipv4Addr::to_bits`. The compiler checks `cfg` names by itself and explains how to declare a custom one.
+- 1.79: `path::absolute`, `utf8_chunks`, `unchecked_add`, `io::Error::downcast`, and generic `NonZero`. `cargo add` respects `rust-version` by itself.
+- 1.78: `cfg(target_abi)`.
 - 1.77: `array::each_ref`, `first_chunk`, `chunk_by`, `File::create_new`, `core::net`, `Mutex::clear_poison`, and recursive `async fn`. The `cargo::` syntax in build scripts gains little over `cargo:`; Cargo 1.73 to 1.76 rejects it, and older releases ignore the directive without an error.
 - 1.76: `Result::inspect_err`, `Option::inspect`, `Arc::unwrap_or_clone`, `ptr::from_ref`, `ptr::addr_eq`, and `type_name_of_val`.
 - 1.75: `Option::as_slice`, `File::set_times`, `byte_add` on pointers, and `Atomic*::from_ptr`. `impl Trait` as a return type in traits raises the questions that `async_fn_in_trait` answers. Omitting `package.version` saves one line, and Cargo 1.74 rejects the manifest.
