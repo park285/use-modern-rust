@@ -19,6 +19,7 @@ Notable changes to `use-modern-rust` are documented in this file.
 - Ran every rule on its release and on the one before on each push. The manual job had never run and contained a check for `cargo_lints_table` that always failed.
 - Checked every Cargo rule instead of two, and made a missing check a test failure.
 - Compared the newest section of this file with `scripts/VERSION` in CI.
+- Published the first full evaluation with and without the skill in `docs/evaluation.md`.
 
 ## v0.6.9 — 2026-12-26
 

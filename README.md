@@ -16,7 +16,7 @@ Works with Claude Code, Codex CLI, and Oh My Pi (OMP).
 - Compiler-verified source feature boundaries
 - Executable examples
 - Text and JSON output
-- Evaluation tooling that runs real agents with and without the skill (no results are published yet)
+- Evaluation tooling that runs real agents with and without the skill, with [published results](docs/evaluation.md)
 
 ## Scope and limitations
 
@@ -25,6 +25,18 @@ Works with Claude Code, Codex CLI, and Oh My Pi (OMP).
 - The registered guidelines cover a curated set of high-signal features rather than every Rust API, and cannot guarantee that an AI agent will make no compatibility or logic mistakes. For the APIs they omit, the skill tells the agent to check its edit with the MSRV toolchain or `clippy::incompatible_msrv`; keep one of them in your CI as well.
 - Repository instructions and observable contracts always take precedence over this skill.
 - Independent open-source project; not affiliated with, sponsored by, or endorsed by The Rust Foundation, Microsoft, Google, Chromium, or JetBrains.
+
+## Evaluation
+
+Claude Code with `claude-haiku-5-5` worked on 25 tasks, three times each with the skill and three times without it. These are the graded runs that passed:
+
+| Tasks | With the skill | Without it |
+|---|---|---|
+| All 25 | 61 of 73 (84%) | 57 of 74 (77%) |
+| 5 tasks with a package on Rust 1.101 | 10 of 15 (67%) | 4 of 14 (29%) |
+| 20 tasks on Rust 1.81 or 1.85 | 51 of 58 (88%) | 53 of 60 (88%) |
+
+The gain came from tasks that call for library features of Rust 1.100 and 1.101; on older MSRVs the skill made no measurable difference. The sample is small, and the agent loaded the skill in only 40 of the 75 runs that offered it. See [Evaluation](docs/evaluation.md) for the setup, limits, and results by task.
 
 ## Requirements
 
