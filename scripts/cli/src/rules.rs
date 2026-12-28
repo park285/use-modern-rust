@@ -103,7 +103,7 @@ pub enum Recommendation {
 enum Gate {
     /// Source syntax and `Cargo.toml` keys must work on every supported MSRV compiler.
     Msrv,
-    /// `.cargo/config.toml` keys and Cargo diagnostics depend only on the running toolchain.
+    /// `.cargo/config.toml` keys and Cargo diagnostics depend on the running toolchain.
     Toolchain,
 }
 
@@ -111,6 +111,8 @@ pub struct Rule {
     pub id: &'static str,
     since: RustVersion,
     gate: Gate,
+    /// The lowest declared MSRV for which Cargo applies a toolchain-gated feature.
+    msrv_floor: Option<RustVersion>,
     edition: u16,
     topics: &'static [Topic],
     recommendation: Recommendation,
@@ -138,6 +140,7 @@ const fn announcement_date(minor: u64) -> &'static str {
         87 => "2025/05/15",
         86 => "2025/04/03",
         85 => "2025/02/20",
+        84 => "2025/01/09",
         82 => "2024/10/17",
         81 => "2024/09/05",
         80 => "2024/07/25",
@@ -161,6 +164,7 @@ const fn rule(
         id,
         since: RustVersion::new(1, minor, 0),
         gate: Gate::Msrv,
+        msrv_floor: None,
         edition: 2015,
         topics,
         recommendation,
@@ -182,6 +186,11 @@ impl Rule {
         self
     }
 
+    const fn msrv_floor(mut self, minor: u64) -> Self {
+        self.msrv_floor = Some(RustVersion::new(1, minor, 0));
+        self
+    }
+
     const fn example(mut self, code: &'static str) -> Self {
         self.example = Some(code);
         self
@@ -196,7 +205,12 @@ impl Rule {
             Gate::Msrv => target.rust_version,
             Gate::Toolchain => target.effective_cargo_version(),
         };
+        let below_floor = self
+            .msrv_floor
+            .zip(target.rust_version)
+            .is_some_and(|(floor, msrv)| msrv < floor);
         version.is_some_and(|actual| actual >= self.since)
+            && !below_floor
             && (self.edition == 2015 || target.edition.is_some_and(|actual| actual >= self.edition))
     }
 
@@ -209,6 +223,9 @@ impl Rule {
             Gate::Msrv => self.since.to_string(),
             Gate::Toolchain => format!("toolchain {}", self.since),
         };
+        if let Some(floor) = self.msrv_floor {
+            requirement.push_str(&format!(", MSRV {floor}"));
+        }
         if self.edition != 2015 {
             requirement.push_str(&format!(", Edition {}", self.edition));
         }
@@ -240,6 +257,7 @@ impl Rule {
         json!({
             "id": self.id,
             "minimum_rust": self.since.to_string(),
+            "minimum_msrv": self.msrv_floor.map(|floor| floor.to_string()),
             "minimum_edition": (self.edition != 2015).then_some(self.edition),
             "version_source": match self.gate {
                 Gate::Msrv => "msrv",
@@ -345,9 +363,10 @@ pub const RULES: &[Rule] = &[
         &[Cargo, Lints],
         Conditional,
         "Treat Cargo's unused-dependency lints as candidates until every target using the table is built.",
-        "They come from the Cargo toolchain, not the MSRV, and `[lints.cargo]` sets their levels. A `--bin` or `-p` build can skip `[dependencies]`, and `[dev-dependencies]` are never checked. A dependency kept only to enable a transitive feature or pin a version is a known false positive.",
+        "Cargo reports them only when the package's `rust-version` is unset or at least 1.79. `[lints.cargo]` sets their levels, but it is a manifest key, so every supported Cargo reads it: 1.74 to 1.78 reject the whole manifest, and 1.79 to 1.99 warn about an unused key. Add it only when the declared MSRV is 1.79 or newer, and expect that warning below 1.100. A `--bin` or `-p` build can skip `[dependencies]`, and `[dev-dependencies]` are never checked. A dependency kept only to enable a transitive feature or pin a version is a known false positive.",
     )
-    .toolchain(),
+    .toolchain()
+    .msrv_floor(79),
     rule(
         "cargo_min_publish_age",
         100,
@@ -518,6 +537,15 @@ pub const RULES: &[Rule] = &[
     )
     .example(include_str!("../../examples/src/waker_noop.rs")),
     rule(
+        "cargo_msrv_resolver",
+        84,
+        &[Cargo],
+        Conditional,
+        "Let dependency updates prefer versions that support the declared rust-version.",
+        "Set `incompatible-rust-versions = \"fallback\"` under `[resolver]` in `.cargo/config.toml` where updates must keep the MSRV building; an older Cargo ignores it. `resolver = \"3\"` in the root `Cargo.toml` has the same effect and is the Edition 2024 default, but Cargo before 1.84 rejects that manifest, so it needs an MSRV of 1.84. Either is a preference, not a guarantee: `Cargo.lock` entries stay, a version that needs a newer Rust is still chosen when nothing else matches, a dependency without `rust-version` is not held back, and a workspace resolves for its lowest MSRV. Keep building on the MSRV. `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=allow` lifts it for one update.",
+    )
+    .toolchain(),
+    rule(
         "precise_impl_trait_captures",
         82,
         &[Api, Async],
@@ -564,6 +592,14 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Use #[expect(lint, reason = \"..\")] for a diagnostic that fires today.",
         "The compiler then reports a stale override. Keep `#[allow(.., reason = \"..\")]` where generated code, macros, or other targets make the diagnostic uncertain.",
+    ),
+    rule(
+        "core_error",
+        81,
+        &[Errors],
+        Conditional,
+        "Implement core::error::Error for the error types of a no_std crate.",
+        "`std::error::Error` is a re-export of this trait, so one impl serves callers with and without `std`, and new code needs no `std` feature for it. Below this MSRV, keep the impl behind that feature. Keep an existing public `std` feature even when nothing is left behind it, because removing it breaks callers that enable it. Crates that use `std` gain nothing from the `core` path.",
     ),
     rule(
         "std_lazy_cell_lock",
@@ -684,6 +720,25 @@ mod tests {
     }
 
     #[test]
+    fn a_new_toolchain_does_not_unlock_unused_dependencies_below_their_msrv_floor() {
+        let rule = by_id("cargo_unused_dependencies");
+        for (msrv, available) in [
+            (Some(74), false),
+            (Some(78), false),
+            (Some(79), true),
+            (None, true),
+        ] {
+            let pinned = Target {
+                rust_version: msrv.map(|minor| RustVersion::new(1, minor, 0)),
+                toolchain: Some("1.101.0".to_owned()),
+                ..target(101, 2021)
+            };
+            assert_eq!(rule.is_available(&pinned), available, "{msrv:?}");
+        }
+        assert_eq!(rule.requirement(), "toolchain 1.100, MSRV 1.79");
+    }
+
+    #[test]
     fn every_rule_starts_at_its_release_and_needs_a_known_version() {
         for rule in RULES {
             let minor = rule.since.minor();
@@ -730,6 +785,35 @@ mod tests {
         }
         let probes = fs::read_dir(&directory).expect("probe directory").count();
         assert_eq!(probes, source_rules.len(), "a probe has no rule");
+    }
+
+    #[test]
+    fn every_cargo_rule_has_a_check_for_its_release_and_msrv_floor() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../check-rule-versions.sh");
+        let script = fs::read_to_string(script).expect("check-rule-versions.sh");
+        let checks: HashSet<(&str, &str)> = script
+            .lines()
+            .filter(|line| line.starts_with("cargo_"))
+            .filter_map(|line| line.split_once(' '))
+            .filter_map(|(id, rest)| Some((id, rest.split_once(' ')?.0)))
+            .collect();
+        let expected: Vec<(&str, String)> = RULES
+            .iter()
+            .filter(|rule| rule.id.starts_with("cargo_"))
+            .flat_map(|rule| {
+                std::iter::once(rule.since)
+                    .chain(rule.msrv_floor)
+                    .map(|version| (rule.id, version.minor().to_string()))
+            })
+            .collect();
+        for (id, minor) in &expected {
+            assert!(checks.contains(&(*id, minor.as_str())), "{id} 1.{minor}");
+        }
+        assert_eq!(
+            checks.len(),
+            expected.len(),
+            "a check has no rule: {checks:?}"
+        );
     }
 
     #[test]

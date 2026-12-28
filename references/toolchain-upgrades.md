@@ -31,7 +31,7 @@ A patch release changes neither feature gates nor the MSRV, and `list` does not 
 - `box` patterns are no longer syntax, `aligned_fields_in_packed` is denied by default, and repeated `#[repr(..)]` attributes are linted.
 - `str::escape_debug` always escapes grapheme extenders, and Unicode data moves to 18.0.0. Snapshot tests of escaped or classified text may change.
 - Cargo's intermediate build directory has a new layout. Find artifacts through Cargo's JSON messages or the final outputs, not `deps/` or `build/*/out`. `cargo install` uses the packaged lockfile by default.
-- Cargo emits its own lints by default, including unused dependencies (`explain cargo_unused_dependencies`).
+- Cargo emits its own lints by default, including unused dependencies, unless `rust-version` is below 1.79. Read `explain cargo_unused_dependencies` before adding `[lints.cargo]`, which older Cargo releases reject.
 
 ## CI caches and Miri
 

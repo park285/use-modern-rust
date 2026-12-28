@@ -2,7 +2,27 @@
 
 Notable changes to `use-modern-rust` are documented in this file.
 
-## Unreleased
+## v0.6.10 — 2026-12-29
+
+### Guidelines
+- Withheld `cargo_unused_dependencies` below MSRV 1.79, where Cargo does not report unused dependencies, and stated the MSRV that `[lints.cargo]` needs. The earlier text could lead to a manifest that Cargo 1.74 to 1.78 cannot parse.
+- Added `cargo_msrv_resolver` (Cargo 1.84) and `core_error` (Rust 1.81).
+- Told agents to check APIs that the list omits with the MSRV toolchain or `clippy::incompatible_msrv`, and named what Clippy misses.
+- Recorded the features left out of releases 1.70 to 1.99 and the reasons.
+
+### CLI and compatibility
+- Built the CLI outside the surrounding project, so that its `rust-toolchain.toml`, `.cargo/config.toml`, and `build.target` no longer break a per-project install.
+- Selected the oldest installed toolchain that can build the CLI instead of 1.85 only.
+- Added `minimum_msrv` to each rule in the JSON output.
+
+### Verification
+- Ran every rule on its release and on the one before on each push. The manual job had never run and contained a check for `cargo_lints_table` that always failed.
+- Checked every Cargo rule instead of two, and made a missing check a test failure.
+- Compared the newest section of this file with `scripts/VERSION` in CI.
+
+## v0.6.9 — 2026-12-26
+
+There is no v0.6.8.
 
 - Distinguish why `unsafe` is necessary from why it is sound, including separate `Send` and `Sync` obligations. Check invariants beyond constructors and preserve downstream API contracts beyond signatures.
 - Clarify API design, macro expansion, dynamic library ownership, and independent test expectations. See the [source map](references/sources.md).

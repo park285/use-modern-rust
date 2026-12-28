@@ -89,7 +89,7 @@ Tell the user:
 | Symptom | Cause and fix |
 |---|---|
 | `git clone` fails to connect or resolve | Network, proxy, or firewall blocked HTTPS access to `github.com`. Retry outside the sandbox or check Git proxy settings. |
-| `requires rustc 1.85` | Only toolchains older than 1.85 are installed. Install `1.85` as in step 1; `run-tool.sh` selects it automatically without changing the default toolchain. |
+| ``feature `edition2024` is required`` or `requires rustc 1.85` | Only toolchains older than 1.85 are installed. Install `1.85` as in step 1; `run-tool.sh` selects it automatically without changing the default toolchain. |
 | `the build failed; the first one downloads its dependencies` | Crates.io access was blocked on the first build. Run `sh ~/.agents/skills/use-modern-rust/scripts/run-tool.sh --version` once with network access. |
 | `neither ... nor a temporary directory is writable` | Read-only sandbox with no writable cache or `TMPDIR`. Run `--version` once outside the sandbox so future runs use the cached binary. |
 | Codex lists the skill without its description | Expected default in Codex CLI. Offer step 4 as an opt-in setting. |

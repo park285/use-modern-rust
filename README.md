@@ -16,13 +16,13 @@ Works with Claude Code, Codex CLI, and Oh My Pi (OMP).
 - Compiler-verified source feature boundaries
 - Executable examples
 - Text and JSON output
-- Real-agent evaluation with baseline comparisons
+- Evaluation tooling that runs real agents with and without the skill (no results are published yet)
 
 ## Scope and limitations
 
 - This skill gives engineering guidance to AI coding agents; it does not parse full Rust programs or automatically rewrite source trees on its own.
 - It does not replace `rustc`, Clippy, `rustfmt`, Miri, or your test suite.
-- The registered guidelines cover a curated set of high-signal features rather than every Rust API, and cannot guarantee that an AI agent will make no compatibility or logic mistakes.
+- The registered guidelines cover a curated set of high-signal features rather than every Rust API, and cannot guarantee that an AI agent will make no compatibility or logic mistakes. For the APIs they omit, the skill tells the agent to check its edit with the MSRV toolchain or `clippy::incompatible_msrv`; keep one of them in your CI as well.
 - Repository instructions and observable contracts always take precedence over this skill.
 - Independent open-source project; not affiliated with, sponsored by, or endorsed by The Rust Foundation, Microsoft, Google, Chromium, or JetBrains.
 
@@ -63,7 +63,7 @@ git -C ~/.agents/skills/use-modern-rust sparse-checkout set --no-cone '/*' '!/ev
 
 Release archives built with `git archive` also exclude `evals/`, compiler probes, and maintainer-only test scripts while keeping every file needed to build and run the CLI.
 
-**Per-project install.** Clone into `<repo>/.agents/skills/use-modern-rust` and, for Claude Code, link `<repo>/.claude/skills/use-modern-rust` to it. Both `scripts/cli` and `scripts/examples` declare their own `[workspace]` table so placing the checkout inside a Cargo workspace does not alter workspace resolution.
+**Per-project install.** Clone into `<repo>/.agents/skills/use-modern-rust` and, for Claude Code, link `<repo>/.claude/skills/use-modern-rust` to it. Both `scripts/cli` and `scripts/examples` declare their own `[workspace]` table so placing the checkout inside a Cargo workspace does not alter workspace resolution. The CLI build also ignores the project's `rust-toolchain.toml` and `.cargo/config.toml`.
 
 ## Use
 

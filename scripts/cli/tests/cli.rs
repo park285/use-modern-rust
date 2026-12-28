@@ -270,6 +270,69 @@ fn the_wrapper_runs_without_a_writable_cache() {
     assert_eq!(output.stdout, expected.as_bytes(), "{stderr}");
 }
 
+#[cfg(unix)]
+#[test]
+fn the_wrapper_ignores_the_configuration_of_an_enclosing_project() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    let skill = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join("enclosing-project");
+    let _ = fs::remove_dir_all(&project);
+    let installed = project.join(".agents/skills/use-modern-rust");
+    for path in [
+        "references/conventions.md",
+        "scripts/VERSION",
+        "scripts/run-tool.sh",
+        "scripts/cli/Cargo.lock",
+        "scripts/cli/Cargo.toml",
+        "scripts/cli/src",
+        "scripts/examples/src",
+    ] {
+        let destination = installed.join(path);
+        fs::create_dir_all(destination.parent().expect("a parent")).expect("create a directory");
+        let copied = Command::new("cp")
+            .arg("-R")
+            .args([skill.join(path), destination])
+            .status()
+            .expect("run cp");
+        assert!(copied.success(), "{path}");
+    }
+    fs::write(
+        project.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.81\"\n",
+    )
+    .expect("pin a toolchain that cannot build the CLI");
+    fs::create_dir(project.join(".cargo")).expect("create .cargo");
+    fs::write(
+        project.join(".cargo/config.toml"),
+        "[build]\ntarget = \"thumbv7em-none-eabihf\"\n",
+    )
+    .expect("configure a target that cannot run the CLI");
+
+    // Without `rustup`, only the working directory decides which toolchain `cargo` starts.
+    let stubs = project.join("stubs");
+    fs::create_dir(&stubs).expect("create the stub directory");
+    fs::write(stubs.join("rustup"), "#!/bin/sh\nexit 1\n").expect("write the rustup stub");
+    fs::set_permissions(stubs.join("rustup"), fs::Permissions::from_mode(0o755))
+        .expect("make the stub executable");
+    let path = std::env::var("PATH").expect("PATH");
+
+    let output = Command::new("sh")
+        .arg(installed.join("scripts/run-tool.sh"))
+        .arg("--version")
+        .current_dir(&project)
+        .env("PATH", format!("{}:{path}", stubs.display()))
+        .env("XDG_CACHE_HOME", project.join("cache"))
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .output()
+        .expect("run the wrapper");
+    let expected = format!("v{}\n", env!("CARGO_PKG_VERSION"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.stdout, expected.as_bytes(), "{stderr}");
+}
+
 #[test]
 fn explain_prints_the_requirement_and_the_example() {
     let (success, output) = run("explain let_chains drop_guard");

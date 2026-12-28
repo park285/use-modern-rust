@@ -40,17 +40,19 @@ rust-guide list --file-path src/lib.rs --topic async --format json | jq -r '.rul
 
 - `list`: `target` (`package`, `msrv`, `edition`, `toolchain`; `null` when unknown), `notes`, `rules` (available), `withheld` (unavailable on this target), and `conventions`.
 - `explain`: `rules`, adding `guidance`, `example`, and `source` to each entry.
-- Each rule summary carries `id`, `minimum_rust`, `minimum_edition` (`null` if any Edition works), `version_source` (`"msrv"` or `"msrv or toolchain"`), `recommendation` (`"standard"`, `"conditional"`, or `"optional"`), `topics`, and `summary`.
+- Each rule summary carries `id`, `minimum_rust`, `minimum_msrv` (the lowest `rust-version` for which Cargo applies a toolchain rule; usually `null`), `minimum_edition` (`null` if any Edition works), `version_source` (`"msrv"` or `"msrv or toolchain"`), `recommendation` (`"standard"`, `"conditional"`, or `"optional"`), `topics`, and `summary`.
 
 Invalid arguments or manifests write an error message to `stderr` and exit with status `1` in both formats.
 
 ## Version resolution
 
-The CLI reads `edition` and `rust-version` from the nearest `Cargo.toml` (following `workspace = true` inheritance and `package.workspace`). When `rust-version` is omitted, every MSRV-gated rule is withheld rather than guessed. A numeric `rust-toolchain.toml` channel unlocks only Cargo-level configuration rules (`version_source: "msrv or toolchain"`), never source syntax or `Cargo.toml` manifest keys; floating channels such as `stable`, `beta`, or `nightly` are not treated as a specific version, and the host's installed `cargo` is never assumed to match CI. When querying `cargo` or `lints`, `list` prints a `Note:` stating which version governed Cargo-only rules, and accepts `--cargo-version VERSION` when CI pins a known Cargo release above the MSRV.
+The CLI reads `edition` and `rust-version` from the nearest `Cargo.toml` (following `workspace = true` inheritance and `package.workspace`). When `rust-version` is omitted, every MSRV-gated rule is withheld rather than guessed. A numeric `rust-toolchain.toml` channel unlocks only Cargo-level configuration rules (`version_source: "msrv or toolchain"`), never source syntax or `Cargo.toml` manifest keys, and a rule with a `minimum_msrv` stays withheld when the declared MSRV is lower; floating channels such as `stable`, `beta`, or `nightly` are not treated as a specific version, and the host's installed `cargo` is never assumed to match CI. When querying `cargo` or `lints`, `list` prints a `Note:` stating which version governed Cargo-only rules, and accepts `--cargo-version VERSION` when CI pins a known Cargo release above the MSRV.
 
 Note that the CLI's own build MSRV (`1.85`) is separate from the target crate's MSRV: the CLI can analyze crates targeting Rust `1.70`, `1.81`, `1.101`, or no declared MSRV at all.
 
 ## Cache, updates, and troubleshooting
+
+`run-tool.sh` builds the CLI from the filesystem root with the oldest installed toolchain that is 1.85 or newer, or else with the default toolchain. A `rust-toolchain.toml` or `.cargo/config.toml` in the surrounding project has no effect on it.
 
 Compiled binaries live in `${XDG_CACHE_HOME:-$HOME/.cache}/modern-rust-guidelines/<version>/modern-rust-guidelines`. Updating documentation or `SKILL.md` does not trigger a rebuild; updating `scripts/VERSION` (or setting `MODERN_RUST_GUIDELINES_REBUILD=1` during local development) rebuilds the binary. Remove `${XDG_CACHE_HOME:-$HOME/.cache}/modern-rust-guidelines` at any time to clear cached builds.
 
@@ -58,6 +60,6 @@ Compiled binaries live in `${XDG_CACHE_HOME:-$HOME/.cache}/modern-rust-guideline
 |---|---|
 | The agent does not pick up the skill | In Codex CLI, opt in with `omit_skill_descriptions = false` under `[features]` in `~/.codex/config.toml`, or invoke `$use-modern-rust` explicitly. In Claude Code, check that `skillOverrides` in `settings.json` does not disable `use-modern-rust`. |
 | Runs inside a sandbox rebuild every time | The sandbox blocks writes to `${XDG_CACHE_HOME:-$HOME/.cache}`, so `run-tool.sh` falls back to a temporary directory. Run `run-tool.sh --version` once outside the sandbox to populate the cache. |
-| `requires rustc 1.85` | Run `rustup toolchain install 1.85 --profile minimal` (keeps your default toolchain unchanged). |
+| ``feature `edition2024` is required`` or `requires rustc 1.85` | No installed toolchain can build the CLI. Run `rustup toolchain install 1.85 --profile minimal` (keeps your default toolchain unchanged). |
 | `the build failed; the first one downloads its dependencies` | Network access was blocked on the initial build. Run `run-tool.sh --version` once outside the sandbox. |
 | Local edits to `rules.rs` or `conventions.md` do not show up | Run with `MODERN_RUST_GUIDELINES_REBUILD=1` while testing locally, then bump `scripts/VERSION`, `scripts/cli/Cargo.toml`, and `scripts/cli/Cargo.lock` as described in [maintenance](../references/maintenance.md). |

@@ -35,6 +35,7 @@ Topics: `api`, `types`, `errors`, `docs`, `async`, `concurrency`, `unsafe`, `ffi
 
 - Add `--no-conventions` on extra packages in the same workspace when reusing the same topics.
 - Without a manifest, pass `--rust-version <V> --edition <E>` only as stated by the project or user; if the CLI cannot run, read matching sections of [conventions](references/conventions.md).
-- `conditional` rules require their stated condition; `optional` ones never justify churn. Run `explain <ID>...` before using an unfamiliar rule. Verify unlisted recent APIs against the MSRV compiler or official docs.
+- `conditional` rules require their stated condition; `optional` ones never justify churn. Run `explain <ID>...` before using an unfamiliar rule.
+- The list is curated, so an API it omits, such as `Option::is_none_or` (1.82) or `Result::inspect_err` (1.76), can still break the MSRV. After editing, run `cargo +<MSRV> check` when that toolchain is installed. Otherwise run `cargo clippy`: `clippy::incompatible_msrv` is on by default and reads `rust-version`, but it misses language features, macros, trait impls, test code, and manifest keys, so check those in the official docs. Do not install a toolchain unasked; report an MSRV check you could not run.
 
 See [toolchain upgrades](references/toolchain-upgrades.md) for upgrades, advisories, and CI caches, and [maintenance](references/maintenance.md) to edit this skill.

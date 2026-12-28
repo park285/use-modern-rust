@@ -5,12 +5,6 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      full_rule_matrix:
-        description: "Install all historical boundary toolchains and run full check-rule-versions.sh"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -24,7 +18,7 @@ jobs:
 
       - name: Install Rust toolchains
         run: |
-          rustup toolchain install 1.81 1.84 1.85 1.88.0 1.100.1 1.101.0 --profile minimal
+          rustup toolchain install 1.81 1.85 1.101.0 --profile minimal
           rustup component add --toolchain 1.85 clippy
           rustup component add --toolchain 1.101.0 rustfmt clippy
 
@@ -32,10 +26,12 @@ jobs:
         run: |
           version_file="$(sed -n '1s/^v//p' scripts/VERSION)"
           cargo_toml="$(sed -n 's/^version = "\([^"]*\)"$/\1/p' scripts/cli/Cargo.toml)"
+          changelog="$(sed -n 's/^## v\([0-9.]*\) .*/\1/p' CHANGELOG.md | head -n 1)"
           cargo_lock="$(awk '/^name = "modern-rust-guidelines"$/{getline; sub(/^version = "/, ""); sub(/"$/, ""); print; exit}' scripts/cli/Cargo.lock)"
           test -n "${version_file}"
           test "${version_file}" = "${cargo_toml}"
           test "${version_file}" = "${cargo_lock}"
+          test "${version_file}" = "${changelog}"
 
       - name: Check formatting and Clippy
         run: |
@@ -47,9 +43,6 @@ jobs:
 
       - name: Run CLI MSRV tests and executable examples
         run: sh scripts/check-msrv.sh
-
-      - name: Verify selected release boundary probes
-        run: sh scripts/check-rule-versions.sh --verbose sync_view slice_split_once optimize_attribute cargo_trim_paths waker_noop
 
       - name: Run evaluation grader self-tests
         run: python3 evals/test_run.py -v
@@ -101,16 +94,18 @@ jobs:
           python3 -c 'import json, sys; doc = json.loads(sys.argv[1]); assert doc["target"]["msrv"] == "1.85" and doc["target"]["edition"] == 2021' "${json_out}"
 
   rule-boundaries:
-    name: Full historical compiler boundary matrix
-    if: github.event_name == 'workflow_dispatch' && inputs.full_rule_matrix
+    name: Every rule on its release and the one before
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install boundary toolchains and verify all probes
+      - name: Free disk space for about 17 GB of toolchains
+        run: sudo rm -rf /usr/local/lib/android
+
+      - name: Install the boundary toolchains
         run: |
-          minors="$(sed -n 's/^\/\/ since 1\.\([0-9]*\),.*/\1/p' scripts/cli/probes/*.rs | awk '{ print $1; print $1 - 1 } END { print 74; print 73; print 101; print 100 }' | sort -nu)"
-          for minor in ${minors}; do
-            rustup toolchain install "1.${minor}" --profile minimal
-          done
-          sh scripts/check-rule-versions.sh --verbose
+          sh scripts/check-rule-versions.sh --toolchains |
+            xargs -P 4 -I '{}' rustup toolchain install '{}' --profile minimal --no-self-update
+
+      - name: Verify every rule
+        run: sh scripts/check-rule-versions.sh --verbose
