@@ -1,3 +1,4 @@
+// Works in `#![no_std]` without a `std` feature; `std::error::Error` re-exports `core::error::Error`.
 use core::error::Error;
 use core::fmt;
 

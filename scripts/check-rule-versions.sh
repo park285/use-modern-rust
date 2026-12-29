@@ -5,7 +5,9 @@
 #   check-rule-versions.sh --toolchains [RULE_ID...]   print the releases to install
 set -eu
 
-probes="$(CDPATH= cd -- "$(dirname -- "$0")/cli/probes" && pwd -P)"
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
+probes="${script_dir}/cli/probes"
+examples="${script_dir}/examples/src"
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
@@ -128,6 +130,18 @@ for probe in ${selected_probes}; do
 		echo "${name}: does not compile on 1.${since} (edition ${edition})" >&2
 		cat "${work}/log" >&2
 		failed=1
+	fi
+	example="${examples}/${name}.rs"
+	if [ -f "${example}" ]; then
+		example_edition="${edition}"
+		case "${name}" in
+			core_error|integer_format_into) [ "${example_edition}" = "2015" ] && example_edition="2018" ;;
+		esac
+		if ! compiles "${since}" "${example_edition}" "${example}"; then
+			echo "${name}: example does not compile on 1.${since} (edition ${example_edition})" >&2
+			cat "${work}/log" >&2
+			failed=1
+		fi
 	fi
 	if compiles "$((since - 1))" "${edition}" "${probe}"; then
 		echo "${name}: already compiles on 1.$((since - 1)) (edition ${edition})" >&2

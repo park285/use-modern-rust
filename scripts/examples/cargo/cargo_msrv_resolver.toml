@@ -1,3 +1,4 @@
 # In .cargo/config.toml (Cargo 1.84+; ignored by older Cargo)
+# Or in root Cargo.toml (requires MSRV 1.84+): resolver = "3"
 [resolver]
 incompatible-rust-versions = "fallback"

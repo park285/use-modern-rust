@@ -1,3 +1,5 @@
+use std::convert::Infallible;
+
 pub trait Parse {
     type Error;
     fn parse(input: &str) -> Result<Self, Self::Error>
@@ -18,4 +20,9 @@ impl Parse for Raw {
 pub fn raw(input: &str) -> Raw {
     let Ok(raw) = Raw::parse(input);
     raw
+}
+
+pub fn unwrap_infallible<T>(result: Result<T, Infallible>) -> T {
+    let Ok(value) = result;
+    value
 }

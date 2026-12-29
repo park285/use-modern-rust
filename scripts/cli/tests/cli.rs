@@ -160,8 +160,8 @@ fn json_carries_the_same_decisions_as_the_text() {
     };
     assert_eq!(c_string_literals["minimum_rust"], "1.77");
     assert_eq!(c_string_literals["minimum_edition"], 2021);
-    assert_eq!(c_string_literals["has_example"], false);
-    assert!(c_string_literals["example"].is_null());
+    assert_eq!(c_string_literals["has_example"], true);
+    assert!(c_string_literals["example"].is_string());
     assert_eq!(let_chains["minimum_rust"], "1.88");
     assert_eq!(let_chains["minimum_edition"], 2024);
     assert_eq!(let_chains["has_example"], true);
@@ -233,8 +233,10 @@ fn list_explain_prints_full_details_and_examples_in_one_call() {
 fn info_reports_curated_rule_and_example_counts() {
     let (success, output) = run("info");
     assert!(success, "{output}");
-    assert!(output.contains("curated rules ("), "{output}");
-    assert!(output.contains("with examples) from Rust 1.70"), "{output}");
+    assert!(
+        output.contains("66 curated rules (66 with examples) from Rust 1.70"),
+        "{output}"
+    );
 }
 
 #[cfg(unix)]

@@ -1,6 +1,9 @@
-#[expect(dead_code, reason = "reserved for debug builds and future diagnostics")]
-fn debug_marker() -> &'static str {
-    "marker"
+#[expect(
+    unused_variables,
+    reason = "trace_id parameter is reserved for upcoming telemetry wiring"
+)]
+pub fn handle_event(event: u32, trace_id: u64) -> u32 {
+    event.saturating_add(1)
 }
 
 #[allow(

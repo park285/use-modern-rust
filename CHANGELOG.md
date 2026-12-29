@@ -2,6 +2,14 @@
 
 Notable changes to `use-modern-rust` are documented in this file.
 
+## v0.6.12 — 2026-12-29
+
+### Version-gated rules and executable examples
+- Added 13 missing high-signal version-gated rules with compiler probes and executable examples: `pointer_try_cast_aligned` (1.101), `cstr_display` (1.101), `debug_closure_helpers` (1.101), `allocator_api` (1.100), `atomic_update` (1.95), `fmt_from_fn` (1.93), `slice_as_array` (1.93), `rwlock_downgrade` (1.92), `new_zeroed_alloc` (1.92), `fs_exists` (1.81), `split_at_checked` (1.80), `path_absolute` (1.79), and `file_create_new` (1.77).
+- Reached 100% example coverage across all 66 curated rules by also adding examples for `cfg_attributes_in_asm`, `std_lazy_cell_lock`, `c_string_literals`, `std_offset_of`, and `std_once_cell_lock`.
+- Eliminated Edition 2018+/2024 and newer-Rust anchoring in examples: restored Edition 2015–compatible `std::` paths on `edition: 2015` rules, updated `lint_expect` from `#[expect(dead_code)]` (whose expectation warning Rust 1.100 silenced) to an actively firing `unused_variables` expectation with a unit test, annotated version boundaries in `integer_format_into` and `precise_impl_trait_captures`, and extended `scripts/check-rule-versions.sh` to compile each rule's example on its declared release and Edition.
+- Fixed correctness and enriched examples across `file_lock` (unwind-safe unlock guard + shared locks), `io_pipe` (concurrent `thread::scope` draining + merged `Stdio`), `macro_expr_2021` (Edition 2024 arm ordering), `async_closures` (capture-lending closures), `async_fn_in_trait` (public `+ Send` contrast), `sync_view` (`&self` + `as_pin_mut` + `into_inner`), `drop_guard` (value-returning `dismiss` + named-binding caveat), `get_disjoint_mut`, `maybe_uninit_slice`, `extern_c_unwind`, `owned_lossy_utf8`, `raw_pointer_layout`, `strict_provenance`, `raw_borrow_operators`, `unsafe_attributes`, `unsafe_extern_blocks`, `slice_split_once`, `slice_as_chunks`, `slice_array_windows`, `trim_prefix_suffix`, `let_chains`, `if_let_guards`, `cfg_select`, `precise_captures_in_traits`, `associated_type_bounds`, `const_generic_inference`, `trait_upcasting`, `core_range_types`, `assert_matches`, `algebraic_float_ops`, `optimize_attribute`, `strict_integer_ops`, `inline_const`, `never_type`, and all 6 Cargo TOML examples.
+
 ## v0.6.11 — 2026-12-29
 
 ### Guidelines and rulepack

@@ -183,6 +183,7 @@ const fn announcement_date(minor: u64) -> &'static str {
         95 => "2026/04/16",
         94 => "2026/03/05",
         93 => "2026/01/22",
+        92 => "2025/12/11",
         91 => "2025/10/30",
         89 => "2025/08/07",
         88 => "2025/06/26",
@@ -414,6 +415,35 @@ pub const RULES: &[Rule] = &[
     )
     .example(include_str!("../../examples/src/optimize_attribute.rs")),
     rule(
+        "pointer_try_cast_aligned",
+        101,
+        &[Unsafe, Ffi],
+        Conditional,
+        "Check pointer alignment while casting with try_cast_aligned.",
+        "`<*const T>::try_cast_aligned`, `<*mut T>::try_cast_aligned`, and `NonNull::try_cast_aligned` combine alignment checks and pointer casts into `Option`, replacing manual modulo checks before `.cast()`. They verify alignment only—never assume non-nullness (for raw pointers), provenance, allocation bounds, aliasing, or valid target bit patterns.",
+    )
+    .example(include_str!(
+        "../../examples/src/pointer_try_cast_aligned.rs"
+    )),
+    rule(
+        "cstr_display",
+        101,
+        &[Ffi, Logging, Style],
+        Standard,
+        "Format a CStr lossily for display or logs with CStr::display().",
+        "`cstr.display()` formats a `CStr` directly without allocating a `Cow<str>` from `to_string_lossy()`. It replaces invalid UTF-8 with `U+FFFD`, so reserve it for human-readable output and logs—keep `to_str()` or `to_bytes()` for protocols, paths, identifiers, or lossless FFI round-trips.",
+    )
+    .example(include_str!("../../examples/src/cstr_display.rs")),
+    rule(
+        "debug_closure_helpers",
+        101,
+        &[Docs, Logging, Performance],
+        Standard,
+        "Format custom Debug fields inline with Debug*::field_with/entry_with.",
+        "`DebugStruct::field_with`, `DebugTuple::field_with`, `DebugList::entry_with`, `DebugSet::entry_with`, and `DebugMap::key_with`/`value_with` replace throwaway `Debug` wrapper structs for custom formatting and secret redaction. Keep closures pure and cheap without allocations or side effects; never emit unredacted secrets or PII.",
+    )
+    .example(include_str!("../../examples/src/debug_closure_helpers.rs")),
+    rule(
         "drop_guard",
         100,
         &[ControlFlow, Concurrency, Errors],
@@ -465,6 +495,15 @@ pub const RULES: &[Rule] = &[
     .example(include_str!(
         "../../examples/cargo/cargo_min_publish_age.toml"
     )),
+    rule(
+        "allocator_api",
+        100,
+        &[Api, Performance, Unsafe],
+        Conditional,
+        "Use the Allocator API only when custom allocation strategy is a measured need.",
+        "`std::alloc::{Allocator, Global, AllocError}` with `Box::new_in`/`Vec::new_in` enables custom allocators on stable. Stable collection coverage is limited (`Box` and `Vec` today, not `HashMap` or `String`), `unsafe trait Allocator` has strict layout, validity, and no-unwind invariants, and exposing `A: Allocator` adds public generic complexity—keep `Global` unless callers supply custom allocators.",
+    )
+    .example(include_str!("../../examples/src/allocator_api.rs")),
     rule(
         "raw_pointer_layout",
         99,
@@ -550,6 +589,15 @@ pub const RULES: &[Rule] = &[
     )
     .example(include_str!("../../examples/src/cfg_select.rs")),
     rule(
+        "atomic_update",
+        95,
+        &[Concurrency],
+        Standard,
+        "Use Atomic*::update/try_update instead of hand-written CAS loops.",
+        "`update` handles infallible read-modify-write loops without `Result` boilerplate, and `try_update` replaces `fetch_update` with `Option`-based short-circuiting. Choose `set_order` and `fetch_order` explicitly (never default to `Relaxed` for cross-thread sync), and keep the closure pure and fast because contention retries re-run it.",
+    )
+    .example(include_str!("../../examples/src/atomic_update.rs")),
+    rule(
         "slice_array_windows",
         94,
         &[Collections],
@@ -574,7 +622,44 @@ pub const RULES: &[Rule] = &[
         Conditional,
         "Put #[cfg] on individual asm! lines instead of duplicating the block.",
         "It works in `asm!`, `global_asm!`, and `naked_asm!`. Check the register, layout, and safety invariant for every resulting configuration.",
-    ),
+    )
+    .example(include_str!("../../examples/src/cfg_attributes_in_asm.rs")),
+    rule(
+        "fmt_from_fn",
+        93,
+        &[Logging, Performance, Style],
+        Standard,
+        "Use fmt::from_fn for one-off lazy Display/Debug formatting without wrapper structs.",
+        "`std::fmt::from_fn` (const from 1.95) formats values directly into a `Formatter` without intermediate `String` allocations or throwaway newtypes. Keep the closure pure and inexpensive—it runs each time the value is formatted—and prefer a named type for reusable or `'static` formatters.",
+    )
+    .example(include_str!("../../examples/src/fmt_from_fn.rs")),
+    rule(
+        "slice_as_array",
+        93,
+        &[Collections, Style],
+        Standard,
+        "Convert an exact-length slice to an array reference with as_array/as_mut_array.",
+        "`slice.as_array::<N>()` and `as_mut_array::<N>()` return `Option<&[T; N]>` or `Option<&mut [T; N]>`, replacing `<&[T; N]>::try_from(slice).ok()`. They require `slice.len() == N` exactly—keep `first_chunk` (1.77) or `as_chunks` (1.88) when trailing elements are allowed.",
+    )
+    .example(include_str!("../../examples/src/slice_as_array.rs")),
+    rule(
+        "rwlock_downgrade",
+        92,
+        &[Concurrency],
+        Conditional,
+        "Atomically downgrade a write lock to a read lock with RwLockWriteGuard::downgrade.",
+        "`RwLockWriteGuard::downgrade` converts exclusive access to shared access without releasing the lock in between, preventing another writer from interleaving as happens with `drop` plus `read`. Keep critical sections short, never hold across `.await`, and handle poisoning consistently.",
+    )
+    .example(include_str!("../../examples/src/rwlock_downgrade.rs")),
+    rule(
+        "new_zeroed_alloc",
+        92,
+        &[Unsafe, Performance],
+        Conditional,
+        "Allocate zeroed heap memory directly with Box/Rc/Arc::new_zeroed.",
+        "`Box::new_zeroed`, `Box::new_zeroed_slice`, and `Rc`/`Arc` equivalents allocate zero-initialized `MaybeUninit` storage directly on the heap, avoiding stack overflows on large arrays. Call `assume_init` only when all-zero bytes are a valid bit pattern for `T` (never for references, `NonNull`, `NonZero`, or enums without a zero discriminant).",
+    )
+    .example(include_str!("../../examples/src/new_zeroed_alloc.rs")),
     rule(
         "strict_integer_ops",
         91,
@@ -768,13 +853,23 @@ pub const RULES: &[Rule] = &[
     )
     .example(include_str!("../../examples/src/core_error.rs")),
     rule(
+        "fs_exists",
+        81,
+        &[Platform, Errors],
+        Standard,
+        "Use std::fs::exists instead of Path::exists so I/O and permission errors stay visible.",
+        "`std::fs::exists` returns `io::Result<bool>`, whereas `Path::exists` collapses permission and I/O errors into `false`. Both follow symlinks and treat broken symlinks as absent (use `fs::symlink_metadata` to inspect the link itself). Existence checks remain subject to TOCTOU races—open or create the file directly (`File::open`, `File::create_new`) when acting on it next.",
+    )
+    .example(include_str!("../../examples/src/fs_exists.rs")),
+    rule(
         "std_lazy_cell_lock",
         80,
         &[Concurrency],
         Standard,
         "Use LazyLock or LazyCell for new lazy initialization.",
         "`LazyLock` is thread-safe and `LazyCell` is not. Keep an established crate whose extra behavior callers rely on.",
-    ),
+    )
+    .example(include_str!("../../examples/src/std_lazy_cell_lock.rs")),
     rule(
         "exclusive_range_patterns",
         80,
@@ -784,6 +879,15 @@ pub const RULES: &[Rule] = &[
         "Avoids off-by-one `end - 1` bounds, especially with named constants. Keep `..=` for inclusive upper bounds (including `T::MAX`), and do not churn clear existing arms.",
     )
     .example(include_str!("../../examples/src/exclusive_range_patterns.rs")),
+    rule(
+        "split_at_checked",
+        80,
+        &[Collections, Panics],
+        Standard,
+        "Use split_at_checked on slices and str when the split index is not proven valid.",
+        "`split_at_checked` and `split_at_mut_checked` return `Option` instead of panicking on out-of-bounds indices or non-UTF-8 char boundaries in `str`. Keep `split_at` only when the index is already guaranteed valid by construction.",
+    )
+    .example(include_str!("../../examples/src/split_at_checked.rs")),
     rule(
         "inline_const",
         79,
@@ -803,6 +907,15 @@ pub const RULES: &[Rule] = &[
     )
     .example(include_str!("../../examples/src/associated_type_bounds.rs")),
     rule(
+        "path_absolute",
+        79,
+        &[Platform],
+        Conditional,
+        "Make a path absolute without touching symlinks or requiring existence via path::absolute.",
+        "`std::path::absolute` resolves relative paths against the current directory and cleans `.` without requiring the target to exist or emitting Windows `\\\\?\\` verbatim prefixes like `fs::canonicalize`. It does not resolve symlinks (and keeps `..` on Unix while `GetFullPathNameW` collapses lexical `..` on Windows)—never rely on it alone as a path-traversal sandbox boundary.",
+    )
+    .example(include_str!("../../examples/src/path_absolute.rs")),
+    rule(
         "diagnostic_on_unimplemented",
         78,
         &[Api, Docs],
@@ -819,7 +932,8 @@ pub const RULES: &[Rule] = &[
         "Write c\"..\" for a static CStr.",
         "The compiler checks for interior nul bytes, so no byte-string conversion is needed.",
     )
-    .edition(2021),
+    .edition(2021)
+    .example(include_str!("../../examples/src/c_string_literals.rs")),
     rule(
         "std_offset_of",
         77,
@@ -827,7 +941,17 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Use std::mem::offset_of! when a field offset is really needed.",
         "It replaces unsafe pointer tricks. Name a direct field; `nested_offset_of` covers a path into a nested one. It does not create a stable layout; keep the `repr` and FFI invariants.",
-    ),
+    )
+    .example(include_str!("../../examples/src/std_offset_of.rs")),
+    rule(
+        "file_create_new",
+        77,
+        &[Platform, Errors],
+        Standard,
+        "Create a file exclusively with File::create_new to prevent overwrite races.",
+        "`File::create_new` atomically creates a new file (`O_CREAT | O_EXCL`) and fails with `ErrorKind::AlreadyExists` if the path exists, avoiding `exists()` plus `File::create()` TOCTOU races and accidental truncation. Keep `File::create` only when truncating an existing file is the intended contract.",
+    )
+    .example(include_str!("../../examples/src/file_create_new.rs")),
     rule(
         "async_fn_in_trait",
         75,
@@ -863,7 +987,8 @@ pub const RULES: &[Rule] = &[
         Standard,
         "Use OnceLock or OnceCell for new one-time initialization.",
         "`OnceLock` is thread-safe and `OnceCell` is not. Keep an established crate whose extra API callers rely on.",
-    ),
+    )
+    .example(include_str!("../../examples/src/std_once_cell_lock.rs")),
 ];
 
 #[cfg(test)]
@@ -1097,5 +1222,16 @@ mod tests {
             files.len(),
             "rule examples and files diverged"
         );
+    }
+
+    #[test]
+    fn json_reports_absent_and_present_examples() {
+        let without = rule("sample", 70, &[Api], Standard, "summary", "guidance");
+        assert_eq!(without.summary_json()["has_example"], false);
+        assert!(without.detail_json()["example"].is_null());
+
+        let with = without.example("pub fn demo() {}\n");
+        assert_eq!(with.summary_json()["has_example"], true);
+        assert_eq!(with.detail_json()["example"], "pub fn demo() {}\n");
     }
 }

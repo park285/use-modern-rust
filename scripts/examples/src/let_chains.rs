@@ -9,3 +9,14 @@ pub fn parse_positive_pair(line: &str, require_ordered: bool) -> Option<(u32, u3
         None
     }
 }
+
+pub fn pop_while_above(stack: &mut Vec<u32>, floor: u32) -> usize {
+    let mut removed = 0;
+    while let Some(&top) = stack.last()
+        && top > floor
+    {
+        stack.pop();
+        removed += 1;
+    }
+    removed
+}

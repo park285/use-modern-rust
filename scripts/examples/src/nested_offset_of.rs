@@ -1,4 +1,4 @@
-use core::mem::offset_of;
+use std::mem::offset_of;
 
 #[repr(C)]
 pub struct Header {
